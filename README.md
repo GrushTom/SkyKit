@@ -18,7 +18,7 @@
 - **实时 3D 预览**：基于 three.js + Qt WebEngine，展示的始终是实际转换后的 Cubemap；支持鼠标拖动视角、滚轮缩放、切换天空旋转/亮度/预览背景。
 - **接缝检查**：显示面与面之间的接缝、方向标识，方便确认转换结果没有错位。
 - **资源包生成**：自动生成 `pack.mcmeta`、`sky0.png`（3×2 六面总图）与 `sky0.properties`，按目标 Minecraft 版本写入对应的 `pack_format`。
-- **多格式导出**：资源包 ZIP、天空总图 PNG、六面单独 PNG（bottom / top / east / south / west / north）、配置文件。
+- **多格式导出**：资源包 ZIP、天空总图 PNG、六面单独 PNG（bottom / top / east / south / west / north）、配置文件；另外提供「按 CTS 方位导出六面」，直接得到与 CubeTheSphere 命名一致的 `原名_bottom.png` … `原名_right.png`。
 - **深色界面**：左侧导入与参数、中间 3D 预览、右侧转换结果与导出设置，操作路径集中在一屏内。
 
 ## 截图
@@ -75,7 +75,7 @@ python src/main.py
 5. **制作图片**：生成 Minecraft 布局的 `sky0.png`（3 列 × 2 行六面总图）。
 6. **3D 预览 / 接缝检查**：用鼠标拖动视角、滚轮缩放，检查接缝与方向标识是否符合预期。
 7. **生成材质包**：填写资源包名称与目标 Minecraft 版本（含 1.8.9），确认分辨率、输出大小等信息后点击生成。
-8. **导出**：得到资源包 ZIP；也可以单独导出天空总图、六面图或配置文件。
+8. **导出**：得到资源包 ZIP；也可以单独导出天空总图、六面图或配置文件。若需要与 CubeTheSphere 一样的六面图，点「按 CTS 方位导出六面」即可得到 `原文件名_bottom.png`、`原文件名_top.png`、`原文件名_back.png`、`原文件名_left.png`、`原文件名_front.png`、`原文件名_right.png`。
 9. **安装到游戏**：把 ZIP 放进 `.minecraft/resourcepacks`，在游戏内启用（详见下文「资源包安装」）。
 
 ## 图片类型说明
@@ -147,6 +147,33 @@ OptiFine 的 `sky0.png` 是一张 **3 列 × 2 行** 的大图，每个格子是
 该顺序依据 OptiFine 的实际渲染布局推导，程序内的布局转换、接缝检查与导出都使用同一份顺序定义，并配有测试校验。
 
 > 提示：如果导入的是现成的 3:2 六面图且不清楚它属于哪种排布，优先判断它<b>是否已经是 OptiFine 的 sky0.png</b>：是则选「普通图片（3×2 六等分）」，否则选「立方体贴图（3:2）」。不同类型选错时，3D 预览会出现明显的面朝向错乱或接缝。
+
+### 按 CubeTheSphere（CTS）方位导出六面图
+
+CubeTheSphere 导出的六面图使用 bottom / top / back / left / front / right 命名，并用下方顺序拼成一张 3×2 天空图（与 `sky0.png` 的格子位置完全一致，只是名称不同）：
+
+```text
++----------+----------+----------+
+|  bottom  |   top    |   back   |
++----------+----------+----------+
+|   left   |  front   |  right   |
++----------+----------+----------+
+```
+
+命名与 MC 世界方向的对应关系如下。同名面**不需要旋转或镜像**即可直接放入对应格子，游戏内显示效果与工具内部使用的 east / south / west / north 布局完全相同：
+
+| CTS 方位名 | 中文 | 对应工具内部面 | 世界方向 |
+| --- | --- | --- | --- |
+| bottom | 底面 | bottom | 向下（-Y） |
+| top | 顶面 | top | 向上（+Y） |
+| back | 后面 | east | 东（+X） |
+| left | 左面 | south | 南（+Z） |
+| front | 前面 | west | 西（-X） |
+| right | 右面 | north | 北（-Z） |
+
+在「导出设置」卡片点击 **「按 CTS 方位导出六面」**，当前结果的六面图会写入输出目录，文件名为 `{源文件名}_{方位名}.png`（例如导入 `cloud1.png` 会得到 `cloud1_bottom.png`、`cloud1_top.png`、`cloud1_back.png`、`cloud1_left.png`、`cloud1_front.png`、`cloud1_right.png`）。导出前按钮下方会显示实际文件名；该操作只输出六面图，不会修改资源包结构。
+
+![按 CTS 方位导出六面](docs/screenshot_cts.png)
 
 ### 坐标系与方向
 

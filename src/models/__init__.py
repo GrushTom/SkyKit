@@ -2,6 +2,9 @@
 
 from models.settings import (  # noqa: F401
     BLEND_MODES,
+    CTS_FACE_FOR_NAME,
+    CTS_FACE_ORDER,
+    CTS_NAME_FOR_FACE,
     DEFAULT_FACE_SIZE,
     DEFAULT_MC_VERSION,
     DEFAULT_PACK_NAME,

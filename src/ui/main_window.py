@@ -40,7 +40,14 @@ from core.image_adjust import aspect_for_kind, ratio_matches
 from core.image_detector import DetectionResult, detect_image
 from core.image_loader import LoadedImage, load_image, load_pil
 from core.optifine_converter import ConversionResult, convert_image
-from core.pack_builder import BuildResult, PackPlan, build_pack, plan_pack
+from core.pack_builder import (
+    BuildResult,
+    PackPlan,
+    build_pack,
+    cts_face_preview_text,
+    export_cts_faces,
+    plan_pack,
+)
 from models.settings import (
     DEFAULT_FACE_SIZE,
     FACE_LABELS_ZH,
@@ -53,10 +60,10 @@ from ui.image_editor import ImageEditorWidget
 from ui.preview_widget import PreviewWidget
 from ui.settings_panel import SettingsPanel
 from utils.image_utils import ImageError, human_size
-from utils.validation import sanitize_pack_name, validate_pack_name
+from utils.validation import sanitize_file_stem, sanitize_pack_name, validate_pack_name
 
 APP_TITLE = "MC 天空材质包工具"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 #: 预览背景选项（与 preview.js 的 BG_MODES 对应）
 PREVIEW_BACKGROUNDS: tuple[tuple[str, str], ...] = (
@@ -481,6 +488,23 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._export_zip_check)
         layout.addWidget(self._export_faces_check)
 
+        cts_row = QHBoxLayout()
+        self._cts_faces_button = QPushButton("按 CTS 方位导出六面")
+        self._cts_faces_button.setObjectName("SmallButton")
+        self._cts_faces_button.setToolTip(
+            "按 CubeTheSphere 的方位命名，把当前结果的六面图单独导出到输出目录：\n"
+            "bottom / top / back / left / front / right\n"
+            "文件名形如 xxxx_bottom.png … xxxx_right.png（与游戏内显示一致）。"
+        )
+        self._cts_faces_button.setEnabled(False)
+        cts_row.addWidget(self._cts_faces_button, 1)
+        layout.addLayout(cts_row)
+
+        self._cts_faces_hint = QLabel("CTS 六面图文件名：—")
+        self._cts_faces_hint.setObjectName("TinyLabel")
+        self._cts_faces_hint.setWordWrap(True)
+        layout.addWidget(self._cts_faces_hint)
+
         self._estimate_label = QLabel("预计输出：—")
         self._estimate_label.setObjectName("HintLabel")
         self._estimate_label.setWordWrap(True)
@@ -582,6 +606,7 @@ class MainWindow(QMainWindow):
 
         self._browse_button.clicked.connect(self._choose_output_dir)
         self._export_button.clicked.connect(self._start_export)
+        self._cts_faces_button.clicked.connect(self._export_cts_faces)
         self._open_output_button.clicked.connect(self._open_output_dir)
         self._pack_name_edit.editingFinished.connect(self._on_export_settings_changed)
         self._mc_version_combo.currentIndexChanged.connect(self._on_export_settings_changed)
@@ -886,7 +911,68 @@ class MainWindow(QMainWindow):
         has_result = self._result is not None
         self._export_button.setEnabled(has_result and not self._busy)
         self._export_action.setEnabled(has_result and not self._busy)
+        self._cts_faces_button.setEnabled(has_result and not self._busy)
         self._open_output_button.setEnabled(bool(self._output_edit.text().strip()))
+        self._update_cts_faces_hint()
+
+    def _source_stem(self) -> str:
+        """当前图片来源文件名（去掉扩展名与“已调整”后缀），用于六面图命名。"""
+        loaded = self._loaded
+        if loaded is None:
+            return "sky"
+        if loaded.path is not None:
+            name = loaded.path.stem
+        else:
+            name = Path(loaded.display_name).stem
+        for suffix in ("（已调整）", "(已调整)"):
+            if name.endswith(suffix):
+                name = name[: -len(suffix)]
+                break
+        return sanitize_file_stem(name)
+
+    def _update_cts_faces_hint(self) -> None:
+        stem = self._source_stem()
+        self._cts_faces_hint.setText(f"CTS 六面图文件名：\n{cts_face_preview_text(stem)}")
+
+    def _export_cts_faces(self) -> None:
+        """按 CTS 方位命名（bottom/top/back/left/front/right）导出六面图。"""
+        if self._busy:
+            return
+        if self._result is None:
+            self._warn("请先点击「制作图片」生成结果，然后再导出六面图。")
+            return
+        settings = self._collect_settings()
+        output = settings.output_dir.strip() or str(default_output_dir())
+        stem = self._source_stem()
+        try:
+            written = export_cts_faces(self._result.faces, output, stem)
+        except ImageError as exc:
+            self._warn(str(exc))
+            return
+
+        self._log(f"已按 CTS 方位导出 {len(written)} 张六面图到：{output}")
+        for path in written:
+            self._log(f"  {path.name}")
+        self._status(f"六面图已导出到 {output}")
+
+        box = QMessageBox(self)
+        box.setWindowTitle("六面图导出成功")
+        box.setIcon(QMessageBox.Icon.Information)
+        lines = [
+            "已按 CubeTheSphere 方位命名导出 6 张图片：",
+            "",
+        ]
+        lines.extend(path.name for path in written)
+        lines.append("")
+        lines.append(f"输出目录：{output}")
+        lines.append("方位对应：bottom=底面，top=顶面，back=后面(+X)，left=左面(+Z)，")
+        lines.append("front=前面(-X)，right=右面(-Z)，与游戏内显示一致。")
+        box.setText("\n".join(lines))
+        open_button = box.addButton("打开输出目录", QMessageBox.ButtonRole.ActionRole)
+        box.addButton("关闭", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+        if box.clickedButton() is open_button:
+            self._open_path(Path(output))
 
     def _start_export(self) -> None:
         if self._busy:
@@ -1004,6 +1090,7 @@ class MainWindow(QMainWindow):
             output_dir=self._output_edit.text().strip(),
             export_zip=self._export_zip_check.isChecked(),
             export_faces=self._export_faces_check.isChecked(),
+            source_stem=self._source_stem(),
         )
         self._settings = settings
         return settings

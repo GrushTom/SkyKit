@@ -91,3 +91,16 @@ def validate_faces_dict(faces: dict, face_size: int | None = None) -> list[str]:
 def zip_entry_name(folder_name: str, relative: str) -> str:
     """统一 ZIP 内部路径分隔符为正斜杠。"""
     return f"{folder_name}/{relative}".replace("\\", "/")
+
+
+def sanitize_file_stem(stem: str, *, fallback: str = "sky") -> str:
+    """把源文件名（不含扩展名）清理成可用于导出文件名的前缀。
+
+    用于「按 CTS 方位导出六面图」：``{前缀}_{方位名}.png``。
+    去掉 Windows 非法字符、首尾空白与句点，超长截断，空则回退。
+    """
+    cleaned = _PACK_NAME_FORBIDDEN.sub("", str(stem or "")).strip()
+    cleaned = cleaned.rstrip(". ")
+    if not cleaned:
+        cleaned = fallback
+    return cleaned[:100]

@@ -34,6 +34,8 @@ from PIL import Image
 
 from core.optifine_converter import sky_properties_text
 from models.settings import (
+    CTS_FACE_FOR_NAME,
+    CTS_FACE_ORDER,
     FACE_LABELS_ZH,
     FACE_ORDER,
     MODERN_SKY_LAYOUT,
@@ -42,7 +44,12 @@ from models.settings import (
     pack_layout_for,
 )
 from utils.image_utils import ImageError, ensure_rgb, human_size, save_png
-from utils.validation import sanitize_pack_name, validate_faces_dict, zip_entry_name
+from utils.validation import (
+    sanitize_file_stem,
+    sanitize_pack_name,
+    validate_faces_dict,
+    zip_entry_name,
+)
 
 ProgressCallback = Callable[[int, str], None]
 
@@ -303,6 +310,58 @@ def create_zip(pack_dir: str | Path, zip_path: str | Path) -> int:
         for path in files:
             archive.write(path, arcname=path.relative_to(source).as_posix())
     return target.stat().st_size
+
+
+def cts_face_filenames(source_stem: str) -> list[tuple[str, str]]:
+    """按 CubeTheSphere 方位命名，返回 ``[(方位名, 文件名), ...]``。
+
+    文件名形如 ``cloud1_bottom.png``、``cloud1_top.png``、``cloud1_back.png``、
+    ``cloud1_left.png``、``cloud1_front.png``、``cloud1_right.png``。
+    """
+    stem = sanitize_file_stem(source_stem)
+    return [(name, f"{stem}_{name}.png") for name in CTS_FACE_ORDER]
+
+
+def cts_face_preview_text(source_stem: str) -> str:
+    """界面上展示用的示例文件名（两行，避免过长）。"""
+    names = [filename for _, filename in cts_face_filenames(source_stem)]
+    return "、".join(names[:3]) + " …\n" + "、".join(names[3:])
+
+
+def export_cts_faces(
+    faces: dict[str, Image.Image],
+    output_dir: str | Path,
+    source_stem: str = "",
+) -> list[Path]:
+    """把六面图按 CTS 方位命名导出到 ``output_dir``。
+
+    输出文件名为 ``{源文件名}_{方位名}.png``，方位名依次为
+    bottom / top / back / left / front / right（与 CubeTheSphere 一致）。
+    返回写出的文件路径列表。
+    """
+    problems = validate_faces_dict(faces)
+    if problems:
+        raise ImageError("；".join(problems))
+    if not str(output_dir).strip():
+        raise ImageError("请先选择输出目录")
+    target = Path(output_dir)
+    if target.exists() and not target.is_dir():
+        raise ImageError(f"输出路径已存在且不是文件夹：{target}")
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ImageError(f"无法创建输出目录：{target}（{exc}）") from exc
+
+    written: list[Path] = []
+    for cts_name, filename in cts_face_filenames(source_stem):
+        face = CTS_FACE_FOR_NAME[cts_name]
+        path = target / filename
+        try:
+            save_png(ensure_rgb(faces[face]), path)
+        except OSError as exc:
+            raise ImageError(f"写入六面图失败：{path}（{exc}）") from exc
+        written.append(path)
+    return written
 
 
 def validate_pack_structure(pack_dir: str | Path, settings: PackSettings | None = None) -> list[str]:

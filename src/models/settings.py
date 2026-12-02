@@ -38,6 +38,26 @@ FACE_LABELS_ZH: dict[str, str] = {
     "north": "北面",
 }
 
+#: CubeTheSphere（CTS）的六面方位命名与显示顺序。
+#: 用于「按 CTS 方位导出六面图」：文件名形如 ``{原文件名}_{方位名}.png``。
+CTS_FACE_ORDER: tuple[str, ...] = ("bottom", "top", "back", "left", "front", "right")
+
+#: 内部面名称 -> CTS 方位名。
+#: 依据用户提供的 CTS 源输出与实机验证图（needed/cloud1.png）反推：
+#: 同名面不旋转地放进 sky0.png 的对应格子后游戏内显示正确，因此
+#: back=东面(+X)、left=南面(+Z)、front=西面(-X)、right=北面(-Z)。
+CTS_NAME_FOR_FACE: dict[str, str] = {
+    "bottom": "bottom",
+    "top": "top",
+    "east": "back",
+    "south": "left",
+    "west": "front",
+    "north": "right",
+}
+
+#: CTS 方位名 -> 内部面名称
+CTS_FACE_FOR_NAME: dict[str, str] = {value: key for key, value in CTS_NAME_FOR_FACE.items()}
+
 #: 天空纹理的网格列数（3 列 x 2 行）
 SKY_GRID_COLS = 3
 SKY_GRID_ROWS = 2
@@ -271,6 +291,8 @@ class PackSettings:
     # 转换
     kind: ImageKind = ImageKind.AUTO
     face_size: int = DEFAULT_FACE_SIZE
+    #: 源图片文件名（不含扩展名），用于导出六面图 ``{source_stem}_{face}.png``。
+    source_stem: str = ""
 
     # 资源包
     pack_name: str = DEFAULT_PACK_NAME

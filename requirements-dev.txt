@@ -1,0 +1,15 @@
+# MCSkyPackTool 开发 / 打包依赖
+#
+# 安装：
+#   .venv\Scripts\activate
+#   pip install -r requirements-dev.txt
+#
+# 该文件通过 -r 引入运行依赖，因此开发环境只需安装这一份即可。
+
+-r requirements.txt
+
+# 自动化测试
+pytest>=7.4
+
+# Windows EXE 打包（spec 文件为 mcsky.spec，脚本为 build_exe.ps1）
+pyinstaller>=6.0

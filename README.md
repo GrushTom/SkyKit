@@ -1,0 +1,350 @@
+# MCSkyPackTool
+
+> Minecraft Java 版 · OptiFine Custom Sky 自定义天空材质包制作工具
+
+## 项目简介
+
+一个基于 **PySide6** 的 Windows 桌面工具：把全景图片拖进窗口，自动识别图片类型、转换为 Minecraft 六面天空、实时 3D 预览，并直接生成可用的 OptiFine 自定义天空资源包（ZIP）。
+
+所有图片处理都在本机完成，不上传、不联网、不依赖任何在线服务。
+
+## 功能
+
+- **图片导入**：支持拖拽到主窗口，或点击按钮选择文件；格式支持 PNG / JPG / JPEG / WebP。
+- **自动识别**：根据宽高比判断图片类型——2:1 等距柱状 360° 全景、3:2 立方体贴图、普通图片；无法确定时提示用户手动选择，不会把普通图片错误地当成全景天空。
+- **天空转换**：Equirectangular → Cubemap → Minecraft Java / OptiFine Custom Sky，按球面正确映射六面方向，使用高质量重采样，支持 256 / 512 / 1024 / 2048 单面分辨率（默认 1024）。
+- **实时 3D 预览**：基于 three.js + Qt WebEngine，展示的始终是实际转换后的 Cubemap；支持鼠标拖动视角、滚轮缩放、切换天空旋转/亮度/预览背景。
+- **接缝检查**：显示面与面之间的接缝、方向标识，方便确认转换结果没有错位。
+- **资源包生成**：自动生成 `pack.mcmeta`、`sky0.png`（3×2 六面总图）与 `sky0.properties`，按目标 Minecraft 版本写入对应的 `pack_format`。
+- **多格式导出**：资源包 ZIP、天空总图 PNG、六面单独 PNG（bottom / top / east / south / west / north）、配置文件。
+- **深色界面**：左侧导入与参数、中间 3D 预览、右侧转换结果与导出设置，操作路径集中在一屏内。
+
+## 截图
+
+![MCSkyPackTool 主界面](docs/screenshot.png)
+
+> 说明：上图是在无 GPU 的自动化环境中截取的，中间的 3D 预览区因 QtWebEngine 无法使用 WebGL 而显示为空白；正常桌面环境下会实时渲染转换后的立方体天空。左侧为导入与参数区，右侧为转换结果、接缝检查与导出设置。
+
+## 环境要求
+
+| 项目 | 要求 |
+| --- | --- |
+| 操作系统 | Windows 10 / 11 64 位（主要目标平台；源码本身不绑定 Windows） |
+| Python | 3.11 及以上（当前开发环境为 3.12.10） |
+| GUI 依赖 | PySide6（自带 Qt WebEngine，是 3D 预览的前提，安装体积较大属正常） |
+| 图片处理 | Pillow、NumPy |
+| 显卡 | 支持 WebGL 的显卡与较新的驱动（QtWebEngine 渲染 3D 预览需要） |
+| 磁盘 | 建议预留约 1 GB（虚拟环境 + PySide6 / QtWebEngine） |
+
+## 安装
+
+在项目根目录（`D:\Demo\py\MCPack\mcSkyPack`）执行：
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+说明：
+
+- 也可以直接使用已有的 `.venv`，无需重复创建。
+- 如果需要跑测试或打包 EXE，请改装开发依赖：`pip install -r requirements-dev.txt`（它已包含运行依赖）。
+- 安装 PySide6 时 `PySide6-Essentials` / `PySide6-Addons`（含 QtWebEngine）会一起装好，无需单独安装。
+
+## 运行
+
+```powershell
+python src/main.py
+```
+
+- 程序内部会处理导入路径（把 `src` 加入模块搜索路径），正常情况下**不需要**手动设置 `PYTHONPATH`。
+- 如果在其他目录启动，请使用虚拟环境解释器的完整路径，例如：
+  `D:\Demo\py\MCPack\mcSkyPack\.venv\Scripts\python.exe D:\Demo\py\MCPack\mcSkyPack\src\main.py`
+- 首次启动 QtWebEngine 可能会初始化缓存，稍慢属正常现象。
+
+## 使用流程
+
+1. **导入图片**：把 PNG / JPG / JPEG / WebP 拖入主窗口，或点击导入按钮选择文件。
+2. **自动识别**：程序按宽高比分析图片类型并给出结论；识别不确定时会弹窗让你确认，不会静默转换。
+3. **选择输出参数**：设置单面分辨率（256 / 512 / 1024 / 2048）与天空参数（旋转、混合、淡入淡出等，保持默认也能生成可用材质包）。
+4. **制作图片**：生成 Minecraft 布局的 `sky0.png`（3 列 × 2 行六面总图）。
+5. **3D 预览 / 接缝检查**：用鼠标拖动视角、滚轮缩放，检查接缝与方向标识是否符合预期。
+6. **生成材质包**：填写资源包名称与目标 Minecraft 版本，确认分辨率、输出大小等信息后点击生成。
+7. **导出**：得到资源包 ZIP；也可以单独导出天空总图、六面图或配置文件。
+8. **安装到游戏**：把 ZIP 放进 `.minecraft/resourcepacks`，在游戏内启用（详见下文「资源包安装」）。
+
+## 图片类型说明
+
+### 2:1 等距柱状全景图（Equirectangular）
+
+- 宽高比约为 2:1，图像水平方向覆盖 360°、垂直方向覆盖 180°。
+- 图像顶部一行对应天顶（正上方），底部一行对应天底（正下方）。
+- 转换时按球面经纬度反投影到六面 Cubemap，而不是简单裁剪。
+
+### 3:2 立方体贴图（Cubemap）
+
+- 宽高比约为 3:2，按 3 列 × 2 行排布，每个格子是一个正方形面。
+- 这里的「立方体贴图」指**通用天空盒拼图（cubemap 模板）**，六格的默认解读为：
+
+  ```text
+  +----------+----------+----------+
+  |  bottom  |   top    |  south   |
+  +----------+----------+----------+
+  |   west   |  north   |   east   |
+  +----------+----------+----------+
+  ```
+
+- 各格的朝向不一定相同（模板中每格需要不同的旋转/镜像才是正确的天空），工具会逐格旋转，把它们转成 OptiFine 需要的方向后再拼成 `sky0.png`。
+- **如果图片本身就是已经做好的 OptiFine `sky0.png`**（六格顺序为 底面 / 顶面 / 东面 / 南面 / 西面 / 北面），请把类型选为「普通图片（3×2 六等分）」，工具会按格序直接使用、不再旋转，正好把现成天空贴图转成资源包。
+
+### 普通图片
+
+- 不是 2:1 或 3:2 比例的图片会被识别为「普通图片」，按 3 列 × 2 行六等分处理：六个格子按 **1-6（左上→右下）** 的顺序依次对应 OptiFine 的 底面 / 顶面 / 东面 / 南面 / 西面 / 北面，然后直接合成为一张 `sky0.png`。
+- 普通图片**不会**被自动假定为完整 360° 天空；如果图片本身不是六面拼接图，转换结果会明显异常，此时应改用真正的全景图或立方体贴图。
+- 这一模式也用于「已经有了六面图 / 已经拼好的 sky0.png，只想重新打包」的情况。
+
+## 六面布局说明
+
+OptiFine 的 `sky0.png` 是一张 **3 列 × 2 行** 的大图，每个格子是一个面，尺寸为总图宽度的 1/3、高度的 1/2。六个格子的顺序固定为：
+
+```text
++----------+----------+----------+
+|  bottom  |   top    |   east   |
++----------+----------+----------+
+|  south   |   west   |  north   |
++----------+----------+----------+
+```
+
+对应中文：
+
+| 位置 | 面 | 说明 |
+| --- | --- | --- |
+| 第一行第一格 | bottom | 底面（向下看） |
+| 第一行第二格 | top | 顶面（正上方） |
+| 第一行第三格 | east | 东面 |
+| 第二行第一格 | south | 南面 |
+| 第二行第二格 | west | 西面 |
+| 第二行第三格 | north | 北面 |
+
+该顺序依据 OptiFine 的实际渲染布局推导，程序内的布局转换、接缝检查与导出都使用同一份顺序定义，并配有测试校验。
+
+> 提示：如果导入的是现成的 3:2 六面图且不清楚它属于哪种排布，优先判断它<b>是否已经是 OptiFine 的 sky0.png</b>：是则选「普通图片（3×2 六等分）」，否则选「立方体贴图（3:2）」。不同类型选错时，3D 预览会出现明显的面朝向错乱或接缝。
+
+### 坐标系与方向
+
+Minecraft 使用右手坐标系：**+X 向东、+Z 向南、+Y 向上**。OptiFine 自定义天空的「正面」对应**南面**。
+
+- 全景图的水平方向（图像宽度）映射 360° 经度，垂直方向（图像高度）映射 180° 纬度；
+- 若预览中天空整体旋转了 90° / 180°，通常说明全景图的中心经线没有对准南方，或图片本身经过了水平翻转；
+- 若上下颠倒，说明图片的天顶/天底方向弄反了，可在图像编辑器中垂直翻转后重新导入。
+
+## 天空参数（sky0.properties）
+
+程序会自动写入 `sky0.properties`，默认值保证「不改任何参数」也能生成可用的自定义天空。字段含义如下（具体取值范围与单位以 OptiFine 官方文档/实际版本为准）：
+
+| 字段 | 含义 |
+| --- | --- |
+| `source` | 天空贴图的相对路径，例如 `./sky0.png` |
+| `blend` | 与相邻天空层/原版天空的混合方式 |
+| `rotate` | 天空是否随世界旋转 |
+| `speed` | 天空旋转速度（0 表示静止） |
+| `startFadeIn` / `endFadeIn` | 淡入的起止时间（游戏内时间） |
+| `startFadeOut` / `endFadeOut` | 淡出的起止时间（游戏内时间） |
+
+## pack_format 版本对照
+
+资源包的 `pack.mcmeta` 需要与目标 Minecraft 版本匹配，工具会根据你选择的版本自动写入。常见版本对照如下（用于人工核对，不必背）：
+
+| Minecraft 版本 | pack_format |
+| --- | --- |
+| 1.16.2 – 1.16.5 | 6 |
+| 1.17 – 1.17.1 | 7 |
+| 1.18 – 1.18.2 | 8 |
+| 1.19 – 1.19.2 | 9 |
+| 1.19.3 | 12 |
+| 1.19.4 | 13 |
+| 1.20 – 1.20.1 | 15 |
+| 1.20.2 | 18 |
+| 1.20.3 – 1.20.4 | 22 |
+| 1.20.5 – 1.20.6 | 32 |
+| 1.21 – 1.21.1 | 34 |
+| 1.21.2 – 1.21.3 | 42 |
+| 1.21.4 | 46 |
+
+> 更高版本（1.21.5 及以后）的资源包格式版本还会继续上调，且部分新版本暂时没有对应的 OptiFine 版本；请以游戏提示和实际可用的 OptiFine 为准。
+
+## 资源包安装
+
+1. 用本工具生成并导出资源包 ZIP。
+2. 确认已安装 **OptiFine**——`Custom Sky` 是 OptiFine 的功能，**原版 Minecraft 不会读取** `assets/minecraft/optifine/sky/` 下的天空贴图。
+3. 把 ZIP 放入资源包目录：
+   - Windows 默认路径：`%appdata%\.minecraft\resourcepacks`
+   - 也可以在游戏内「选项 → 资源包 → 打开资源包文件夹」直接打开该目录。
+4. 启动游戏，在「选项 → 资源包」中把该资源包移到右侧已启用列表（建议置顶，避免被其他天空包覆盖）。
+5. 在「选项 → 视频设置 → 质量 → 自定义天空（Custom Sky）」中确认该功能为开启状态。
+6. 进入世界后按 F3 查看游戏版本，确认与资源包的 `pack_format` 对应；版本不匹配时游戏会提示资源包过旧/过新。
+
+生成后的资源包内部结构：
+
+```text
+MySkyPack/
+├─ pack.mcmeta
+├─ assets/
+│  └─ minecraft/
+│     └─ optifine/
+│        └─ sky/
+│           └─ world0/
+│              ├─ sky0.png
+│              └─ sky0.properties
+└─ （可选的 pack.png 图标）
+```
+
+## 项目结构
+
+```text
+mcSkyPack/
+├─ src/
+│  ├─ main.py                    # 程序入口（处理 sys.path 后启动主窗口）
+│  ├─ ui/
+│  │  ├─ main_window.py          # 主窗口：拖拽、三栏布局、流程编排
+│  │  ├─ settings_panel.py       # 左侧参数面板（类型、分辨率、天空参数）
+│  │  └─ preview_widget.py       # Qt WebEngine 3D 预览与控制
+│  ├─ core/
+│  │  ├─ image_loader.py         # 图片读取、EXIF 方向、格式校验
+│  │  ├─ image_detector.py       # 按宽高比识别图片类型
+│  │  ├─ equirectangular.py      # 等距柱状全景 → 立方体贴图
+│  │  ├─ cubemap.py              # 六面数据结构、旋转与采样
+│  │  ├─ optifine_converter.py   # 六面 → OptiFine 3×2 天空布局
+│  │  └─ pack_builder.py         # pack.mcmeta / properties / ZIP 生成
+│  ├─ models/
+│  │  └─ settings.py             # 设置数据模型与默认值
+│  └─ utils/
+│     ├─ image_utils.py          # 缩放、重采样、图像工具
+│     └─ validation.py           # 参数与产物校验
+├─ tests/                        # pytest 测试（按模块拆分，随开发进度补充）
+├─ assets/
+│  ├─ preview/
+│  │  ├─ preview.html            # 3D 预览页面
+│  │  ├─ preview.js              # three.js 场景与交互
+│  │  ├─ preview.css             # 预览样式
+│  │  └─ three.min.js            # 随包附带的 three.js
+│  └─ icons/                     # 应用图标（可选，目录可能为空或暂不存在）
+├─ mcsky.spec                    # PyInstaller 打包配置（onedir）
+├─ build_exe.ps1                 # Windows 一键打包脚本
+├─ pyproject.toml                # 项目元数据与 pytest 配置
+├─ requirements.txt              # 运行依赖
+├─ requirements-dev.txt          # 测试 / 打包依赖
+├─ README.md
+└─ .gitignore
+```
+
+> 目录结构会随开发进度演进；以仓库中的实际文件为准，各模块与 `tests/` 下的用例均按模块名对应。
+
+## 测试
+
+安装测试依赖后，在项目根目录执行：
+
+```powershell
+python -m pytest tests -q
+```
+
+- 测试使用**程序自动生成的图片**（纯色、唯一像素色块等），不依赖任何用户素材。
+- 覆盖点包括：图片读取与类型识别、全景图 → 六面转换、六面尺寸一致性与方向、Minecraft 天空布局、`pack.mcmeta` / `sky0.properties` 内容、ZIP 内路径与可解压性。
+- 具体用例数量与耗时因开发进度而异，以实际运行输出为准，README 不写死数字。
+- 若提示找不到 pytest：`pip install -r requirements-dev.txt`。
+
+## 打包 EXE
+
+前置：已安装开发依赖（`pip install -r requirements-dev.txt`，其中包含 PyInstaller）。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build_exe.ps1
+```
+
+脚本会：优先使用项目内 `.venv` → 检查 PyInstaller → 执行 `pyinstaller --noconfirm mcsky.spec` → 校验产物并打印提示。
+
+- 需要清理 PyInstaller 缓存后重打：`powershell -ExecutionPolicy Bypass -File build_exe.ps1 -Clean`
+- 产物：`dist\MCSkyPackTool\MCSkyPackTool.exe`
+- **分发时必须拷贝整个 `dist\MCSkyPackTool` 目录**，不能只拷 exe；QtWebEngine 依赖目录中的 DLL、`QtWebEngineProcess.exe`、`resources`、`locales` 等文件。
+- 采用 **onedir**（目录模式）而非 onefile：QtWebEngine 附属文件很多，onefile 每次启动都要解压到临时目录，首启明显更慢，且不便于排查资源缺失问题；目录模式启动快、结构直观。
+- 打包体积较大（QtWebEngine 本身就有数百 MB）属正常现象；首次启动通常也会比后续启动慢一些。
+- 未安装 PyInstaller 时无法真正打包，脚本会直接给出安装命令并退出。
+
+## 常见问题
+
+**Q1：3D 预览黑屏 / 白屏怎么办？**
+
+- QtWebEngine 需要可用的显卡与 WebGL 支持。先更新显卡驱动；远程桌面、部分虚拟机、无 GPU 的服务器环境可能无法渲染。
+- 确认 `assets/preview/` 下的 `preview.html`、`preview.js`、`preview.css`、`three.min.js` 都存在（打包后位于程序目录内，onedir 模式下通常是 `_internal\assets\preview`）。
+- 如果是打包版本，确认整个 `dist\MCSkyPackTool` 目录完整，不是只拷了 exe。
+- 仍无法解决时，可先用「导出天空 PNG / 六面图」检查转换结果，3D 预览与转换逻辑是相互独立的。
+
+**Q2：图片方向不对、上下颠倒或整体转了 90°？**
+
+- Minecraft 坐标系为 +X 东、+Z 南、+Y 上；OptiFine 天空的正面是南面。
+- 全景图的图像宽度对应 360° 经度，图像顶部对应天顶、底部对应天底；若图片中心经线不是南方，整体就会偏转。
+- 上下颠倒通常是图片的天顶/天底方向相反，在图像编辑器中垂直翻转后重新导入即可。
+- 如果导入的是六面 cubemap，请核对它是否符合上文「六面布局说明」的顺序。
+
+**Q3：导入后被识别成「普通图片」，没有自动转换？**
+
+- 识别依据是宽高比：只有接近 2:1 或 3:2 的图片才会被自动判定；裁切过、带黑边、比例异常的图片都会被当作普通图片。
+- 这是刻意设计：普通图片不能直接假定为完整 360° 天空。请在界面中手动选择正确的图片类型后再转换。
+
+**Q4：生成的 ZIP 导入游戏后不生效？**
+
+- 确认安装了 **OptiFine**，并且在「视频设置 → 质量 → 自定义天空」中已开启；原版客户端不支持 Custom Sky。
+- 确认资源包在「选项 → 资源包」中已启用并置顶。
+- 确认游戏版本与 `pack_format` 对应（见上文对照表）；版本不符时游戏会提示资源包不兼容。
+- 检查 ZIP 的顶层直接是 `pack.mcmeta` 与 `assets/`，而不是多套了一层同名文件夹。
+
+**Q5：生成时卡顿或提示内存不足？**
+
+- 2048 的单面分辨率会生成 6144×4096 的天空总图，内存占用与耗时都明显上升。
+- 建议先用 1024 调试效果，确认无误后再用更高分辨率导出；生成期间避免同时运行大型程序。
+
+**Q6：运行 `build_exe.ps1` 报「未安装 PyInstaller」或打包失败？**
+
+- 先安装开发依赖：`pip install -r requirements-dev.txt`。
+- 确认当前 PowerShell 使用的是项目 `.venv`（脚本会优先使用 `.venv\Scripts\python.exe`）。
+- 打包日志中若提示缺少 Qt 模块或资源文件，请检查 `mcsky.spec` 的 `hiddenimports` / `datas` 是否与当前目录结构一致。
+
+## 许可证
+
+本项目基于 **MIT License** 开源：
+
+```text
+MIT License
+
+Copyright (c) 2025 <作者占位，发布前替换>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+> Minecraft 是 Mojang Studios 的商标，本项目与 Mojang / OptiFine 官方无隶属关系。
+
+## 致谢
+
+- [three.js](https://threejs.org/) —— 3D 天空预览渲染（仓库内 `assets/preview/three.min.js` 为随包副本）。
+- [OptiFine](https://optifine.net/) —— Custom Sky 规范与实现参考，没有它就没有自定义天空这一玩法。
+- [PySide6 / Qt](https://doc.qt.io/qtforpython/) —— 桌面 GUI 与 Qt WebEngine 预览容器。
+- [Pillow](https://python-pillow.org/)、[NumPy](https://numpy.org/) —— 图片解码、重采样与投影计算。
+- 以及 Minecraft 社区中公开讨论天空盒布局与坐标系的各位作者。

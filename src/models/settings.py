@@ -1,0 +1,249 @@
+"""数据模型与全局常量。
+
+这里的常量是整个工具共享的"契约"：
+- FACE_ORDER 决定 sky0.png 中 6 个格子的顺序（左上到右下）。
+- MC_VERSIONS 提供 pack.mcmeta 的 pack_format 映射。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from enum import Enum
+from typing import Any
+
+# ---------------------------------------------------------------------------
+# 分辨率
+# ---------------------------------------------------------------------------
+
+#: 允许的单面分辨率
+FACE_SIZES: tuple[int, ...] = (256, 512, 1024, 2048)
+DEFAULT_FACE_SIZE = 1024
+
+# ---------------------------------------------------------------------------
+# 六个面
+# ---------------------------------------------------------------------------
+
+#: sky0.png 中六个格子的顺序（左上 -> 右 -> 下一行左 -> ...）
+#: 该顺序依据 OptiFine CustomSkyLayer 的真实渲染代码推导：
+#: 格子 0=底面, 1=顶面, 2=东面, 3=南面, 4=西面, 5=北面。
+FACE_ORDER: tuple[str, ...] = ("bottom", "top", "east", "south", "west", "north")
+
+#: 面名称 -> 中文名
+FACE_LABELS_ZH: dict[str, str] = {
+    "bottom": "底面",
+    "top": "顶面",
+    "east": "东面",
+    "south": "南面",
+    "west": "西面",
+    "north": "北面",
+}
+
+#: 天空纹理的网格列数（3 列 x 2 行）
+SKY_GRID_COLS = 3
+SKY_GRID_ROWS = 2
+
+
+# ---------------------------------------------------------------------------
+# 图片类型
+# ---------------------------------------------------------------------------
+
+
+class ImageKind(str, Enum):
+    """用户导入的图片类型。"""
+
+    AUTO = "auto"  # 自动检测（仅用于初始状态 / 用户选择自动）
+    EQUIRECTANGULAR = "equirectangular"  # 2:1 等距柱状 360 度全景
+    CUBEMAP = "cubemap"  # 3:2 立方体贴图网格
+    PLAIN = "plain"  # 普通图片，按 3x2 六等分
+
+    @property
+    def label_zh(self) -> str:
+        return IMAGE_KIND_LABELS_ZH[self.value]
+
+
+IMAGE_KIND_LABELS_ZH: dict[str, str] = {
+    ImageKind.AUTO.value: "自动检测",
+    ImageKind.EQUIRECTANGULAR.value: "360° 全景图 (2:1)",
+    ImageKind.CUBEMAP.value: "立方体贴图 (3:2)",
+    ImageKind.PLAIN.value: "普通图片 (3×2 六等分)",
+}
+
+#: 下拉框的显示顺序
+IMAGE_KIND_CHOICES: tuple[ImageKind, ...] = (
+    ImageKind.AUTO,
+    ImageKind.EQUIRECTANGULAR,
+    ImageKind.CUBEMAP,
+    ImageKind.PLAIN,
+)
+
+
+# ---------------------------------------------------------------------------
+# 天空参数（对应 sky0.properties）
+# ---------------------------------------------------------------------------
+
+
+BLEND_MODES: tuple[str, ...] = (
+    "add",
+    "subtract",
+    "multiply",
+    "dodge",
+    "burn",
+    "screen",
+    "replace",
+    "overlay",
+    "alpha",
+)
+
+BLEND_MODE_LABELS_ZH: dict[str, str] = {
+    "add": "add（叠加，推荐）",
+    "subtract": "subtract（减淡）",
+    "multiply": "multiply（正片叠底）",
+    "dodge": "dodge（颜色减淡）",
+    "burn": "burn（颜色加深）",
+    "screen": "screen（滤色）",
+    "replace": "replace（替换原版天空）",
+    "overlay": "overlay（叠加）",
+    "alpha": "alpha（透明混合）",
+}
+
+#: 格式：HH:mm
+TIME_PATTERN_HINT = "HH:mm"
+
+
+def validate_time_text(text: str) -> bool:
+    """校验 hh:mm 格式的时间文本（0-23:0-59）。"""
+    try:
+        hh_s, mm_s = text.strip().split(":")
+        hh, mm = int(hh_s), int(mm_s)
+    except (ValueError, AttributeError):
+        return False
+    return 0 <= hh <= 23 and 0 <= mm <= 59
+
+
+@dataclass
+class SkyProperties:
+    """sky0.properties 的可配置项。"""
+
+    source: str = "./sky0.png"
+    blend: str = "add"
+    rotate: bool = True
+    speed: float = 1.0
+    #: 是否启用昼夜淡入淡出。为 False 时写“全天可见”的固定时间（见 sky_properties_text）。
+    use_fade: bool = True
+    # 注意：OptiFine 的 CustomSkyLayer.isValid() 要求 startFadeIn、endFadeIn、
+    # endFadeOut 三项时间存在（startFadeOut 可省略、由其余三项推出），
+    # 缺少时会直接判定该天空层无效、游戏中不显示。因此这里始终写四个时间。
+    start_fade_in: str = "06:00"
+    end_fade_in: str = "07:00"
+    start_fade_out: str = "18:00"
+    end_fade_out: str = "19:00"
+
+    def validate(self) -> list[str]:
+        """返回中文错误信息列表（空列表表示合法）。"""
+        issues: list[str] = []
+        if self.blend not in BLEND_MODES:
+            issues.append(f"无效的 blend 模式：{self.blend}")
+        if not (0.0 <= float(self.speed) <= 16.0):
+            issues.append("天空旋转速度需在 0 到 16 之间")
+        for name, value in (
+            ("startFadeIn", self.start_fade_in),
+            ("endFadeIn", self.end_fade_in),
+            ("startFadeOut", self.start_fade_out),
+            ("endFadeOut", self.end_fade_out),
+        ):
+            if not validate_time_text(value):
+                issues.append(f"{name} 时间格式应为 hh:mm，当前为 {value!r}")
+        return issues
+
+    def replace(self, **changes: Any) -> "SkyProperties":
+        return replace(self, **changes)
+
+
+# ---------------------------------------------------------------------------
+# Minecraft 版本 / pack_format
+# ---------------------------------------------------------------------------
+
+#: (MC 版本, pack_format)，按版本从新到旧排列。
+#: 说明：pack_format 不匹配只会让游戏显示"为旧版本/新版本制作"的提示，
+#: OptiFine 读取 optifine/sky 目录并不受影响；用户可按自己的版本选择。
+MC_VERSIONS: tuple[tuple[str, int], ...] = (
+    ("1.21.4", 46),
+    ("1.21.3", 42),
+    ("1.21.1", 34),
+    ("1.20.6", 32),
+    ("1.20.4", 22),
+    ("1.20.2", 18),
+    ("1.20.1", 15),
+    ("1.19.4", 13),
+    ("1.19.2", 9),
+    ("1.18.2", 8),
+    ("1.17.1", 7),
+    ("1.16.5", 6),
+    ("1.15.2", 5),
+    ("1.14.4", 4),
+)
+
+DEFAULT_MC_VERSION = "1.20.1"
+DEFAULT_PACK_FORMAT = 15
+
+
+def pack_format_for(version: str) -> int:
+    """按 MC 版本查询 pack_format；未知版本返回默认值。"""
+    for name, fmt in MC_VERSIONS:
+        if name == version:
+            return fmt
+    return DEFAULT_PACK_FORMAT
+
+
+# ---------------------------------------------------------------------------
+# 打包设置
+# ---------------------------------------------------------------------------
+
+DEFAULT_PACK_NAME = "MySkyPack"
+DEFAULT_PACK_DESCRIPTION = "由 MC 天空材质包工具生成的 OptiFine 自定义天空"
+
+
+@dataclass
+class PackSettings:
+    """一次转换 + 导出的全部设置。"""
+
+    # 转换
+    kind: ImageKind = ImageKind.AUTO
+    face_size: int = DEFAULT_FACE_SIZE
+
+    # 资源包
+    pack_name: str = DEFAULT_PACK_NAME
+    pack_description: str = DEFAULT_PACK_DESCRIPTION
+    mc_version: str = DEFAULT_MC_VERSION
+    pack_format: int = DEFAULT_PACK_FORMAT
+
+    # 天空参数
+    sky: SkyProperties = field(default_factory=SkyProperties)
+
+    # 导出
+    output_dir: str = ""
+    export_zip: bool = True
+    export_faces: bool = True
+    export_sky_png: bool = True
+
+    def replace(self, **changes: Any) -> "PackSettings":
+        return replace(self, **changes)
+
+    def validate(self) -> list[str]:
+        """返回中文错误信息列表（空列表表示合法）。"""
+        issues: list[str] = []
+        if self.face_size not in FACE_SIZES:
+            issues.append(f"分辨率必须是 {', '.join(map(str, FACE_SIZES))} 之一")
+        if not self.pack_name or not str(self.pack_name).strip():
+            issues.append("资源包名称不能为空")
+        if len(str(self.pack_name)) > 64:
+            issues.append("资源包名称过长（最多 64 个字符）")
+        if self.pack_format <= 0:
+            issues.append("pack_format 必须为正整数")
+        issues.extend(self.sky.validate())
+        return issues
+
+    def sync_pack_format(self) -> "PackSettings":
+        """按 mc_version 自动同步 pack_format（就地修改并返回自身）。"""
+        self.pack_format = pack_format_for(self.mc_version)
+        return self

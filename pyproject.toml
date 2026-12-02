@@ -1,0 +1,53 @@
+# MCSkyPackTool 项目元数据与工具链配置
+#
+# 注意：本项目采用 src 布局（入口 src/main.py，业务代码在 src/core、src/ui 等目录下），
+# 且该工具以「源码直接运行 + PyInstaller 打包」为主要分发方式，并非标准可安装库。
+# 因此这里显式声明 packages = []，避免 setuptools 自动发现把 src 布局推断错
+# （自动发现可能会把 src/ 当成包、或把 src 下模块错误地映射到顶层命名空间）。
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcsky-pack-tool"
+version = "1.0.0"
+description = "Minecraft OptiFine 自定义天空材质包制作工具（PySide6 桌面 GUI）"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "MCSkyPackTool 作者（待补充）" }]
+keywords = ["minecraft", "optifine", "custom-sky", "cubemap", "resourcepack", "pyside6"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Graphics :: Editors",
+]
+dependencies = [
+    "PySide6>=6.5",
+    "Pillow>=10.0",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+# 与 requirements-dev.txt 等价，方便 `pip install -e .[dev]` 的用法。
+dev = [
+    "pytest>=7.4",
+    "pyinstaller>=6.0",
+]
+
+[tool.setuptools]
+# 显式留空：本工具不通过 pip 安装运行，入口始终是 `python src/main.py`。
+packages = []
+
+[tool.pytest.ini_options]
+# 测试统一放在 tests/ 下；同时把 src 与仓库根目录加入 sys.path，
+# 以便测试既可按 `from core import ...`（src 布局）导入，也可按 `from sky_pack import ...` 导入。
+testpaths = ["tests"]
+pythonpath = ["src", "."]

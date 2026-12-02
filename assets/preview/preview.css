@@ -1,0 +1,137 @@
+/*!
+ * MC 天空 3D 预览 —— 页面样式
+ * 深色界面，与主程序风格保持一致；背景（棋盘格 / 纯黑 / 渐变）由 body 上的 class 决定，
+ * three.js 使用透明画布，因此 CSS 背景可以直接透出来。
+ */
+
+:root {
+  --bg-deep: #0b0e12;
+  --fg: #e6ecf3;
+  --fg-dim: #9fb0c2;
+  --danger-bg: rgba(120, 28, 28, 0.94);
+  --danger-border: rgba(255, 140, 140, 0.55);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-deep);
+  color: var(--fg);
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+/* 鼠标状态：默认抓手，拖拽中变为握拳 */
+body {
+  cursor: grab;
+}
+
+body.dragging,
+body.dragging #sky-canvas {
+  cursor: grabbing;
+}
+
+/* 画布容器铺满整个页面 */
+#stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 0;
+}
+
+#stage canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  pointer-events: auto;
+}
+
+/* ------------------------------------------------------------ 背景模式 */
+
+/* 棋盘格：用于观察天空接缝和透明区域 */
+body.bg-checker {
+  background-color: #14181d;
+  background-image:
+    linear-gradient(45deg, #1f262e 25%, transparent 25%, transparent 75%, #1f262e 75%),
+    linear-gradient(45deg, #1f262e 25%, transparent 25%, transparent 75%, #1f262e 75%);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+/* 纯黑：接近游戏内夜空的观察条件 */
+body.bg-black {
+  background-color: #000000;
+  background-image: none;
+}
+
+/* 深色渐变：默认观感更柔和 */
+body.bg-gradient {
+  background-color: #0a0d11;
+  background-image: radial-gradient(120% 90% at 50% 18%, #26333f 0%, #111820 52%, #05070a 100%);
+}
+
+/* ------------------------------------------------------------ 覆盖层 */
+
+/* 左下角错误提示（WebGL 不可用、脚本加载失败等） */
+#error {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 20;
+  max-width: 72%;
+  padding: 9px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: #ffe6e6;
+  font-size: 12.5px;
+  line-height: 1.55;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+
+#error[hidden] {
+  display: none !important;
+}
+
+/* 右下角操作提示 */
+#hint {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(10, 14, 19, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--fg-dim);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+/* 页面被嵌入其它窗口时，若高度很小则隐藏提示，避免遮挡 */
+@media (max-width: 420px), (max-height: 260px) {
+  #hint {
+    display: none;
+  }
+  #error {
+    max-width: 90%;
+    font-size: 12px;
+  }
+}

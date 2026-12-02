@@ -1,0 +1,326 @@
+"""生成 Minecraft Java 资源包（OptiFine 自定义天空）并打包成 ZIP。
+
+资源包目录结构（对应 ai.md）::
+
+    MySkyPack/
+    ├── pack.mcmeta
+    ├── README.txt
+    ├── cubemap/                (可选：六面独立 PNG，方便二次编辑)
+    │   ├── bottom.png ...
+    └── assets/minecraft/optifine/sky/world0/
+        ├── sky0.png
+        └── sky0.properties
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import zipfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+from PIL import Image
+
+from core.optifine_converter import sky_properties_text
+from models.settings import FACE_LABELS_ZH, FACE_ORDER, PackSettings
+from utils.image_utils import ImageError, ensure_rgb, human_size, save_png
+from utils.validation import sanitize_pack_name, validate_faces_dict, zip_entry_name
+
+ProgressCallback = Callable[[int, str], None]
+
+#: 资源包内天空配置所在目录
+SKY_DIR = Path("assets") / "minecraft" / "optifine" / "sky" / "world0"
+#: sky0.png / sky0.properties 的文件名
+SKY_TEXTURE_NAME = "sky0.png"
+SKY_PROPERTIES_NAME = "sky0.properties"
+#: pack.mcmeta 文件名
+PACK_MCMETA_NAME = "pack.mcmeta"
+
+
+@dataclass(frozen=True)
+class PackPlan:
+    """导出前的预览信息（不写磁盘）。"""
+
+    pack_dir: Path
+    zip_path: Path
+    pack_format: int
+    face_size: int
+    texture_width: int
+    texture_height: int
+    estimated_zip_size: int
+    entries: tuple[str, ...]
+
+    @property
+    def estimated_zip_text(self) -> str:
+        return human_size(self.estimated_zip_size)
+
+    @property
+    def texture_text(self) -> str:
+        return f"{self.texture_width}×{self.texture_height}"
+
+
+@dataclass(frozen=True)
+class BuildResult:
+    """资源包生成结果。"""
+
+    pack_dir: Path
+    zip_path: Path | None
+    pack_format: int
+    face_size: int
+    files: tuple[Path, ...] = ()
+    zip_size: int = 0
+    warnings: tuple[str, ...] = ()
+
+    @property
+    def file_count(self) -> int:
+        return len(self.files)
+
+    @property
+    def zip_size_text(self) -> str:
+        return human_size(self.zip_size) if self.zip_size else "未生成 ZIP"
+
+    def summary_zh(self) -> str:
+        lines = [f"资源包目录：{self.pack_dir}"]
+        if self.zip_path is not None:
+            lines.append(f"ZIP 文件：{self.zip_path}（{self.zip_size_text}）")
+        lines.append(f"pack_format：{self.pack_format}，单面 {self.face_size}px")
+        lines.extend(f"提示：{warning}" for warning in self.warnings)
+        return "\n".join(lines)
+
+
+def _now_text() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def build_pack_mcmeta(settings: PackSettings) -> dict:
+    """生成 pack.mcmeta 内容。"""
+    return {
+        "pack": {
+            "pack_format": int(settings.pack_format),
+            "description": settings.pack_description or settings.pack_name,
+        }
+    }
+
+
+def _readme_text(settings: PackSettings) -> str:
+    return "\n".join(
+        [
+            f"{settings.pack_name}",
+            "",
+            "这是一个 Minecraft Java 版 OptiFine 自定义天空资源包。",
+            f"单面分辨率：{settings.face_size}×{settings.face_size}",
+            f"pack_format：{settings.pack_format}（对应 {settings.mc_version}）",
+            f"生成时间：{_now_text()}",
+            "",
+            "安装方法：",
+            "1. 确认已安装 OptiFine（Custom Sky 功能依赖 OptiFine）；",
+            "2. 把压缩包（或本文件夹）放入 .minecraft/resourcepacks/；",
+            "3. 在游戏「选项 → 资源包」中启用；",
+            "4. 若天空不显示，检查天空参数与游戏内时间是否在淡入淡出区间内。",
+            "",
+            "目录说明：",
+            f"  {SKY_DIR / SKY_TEXTURE_NAME}       —— 天空贴图（3×2 六面）",
+            f"  {SKY_DIR / SKY_PROPERTIES_NAME}    —— 天空参数",
+            "  cubemap/                          —— 六面独立 PNG（可选，游戏不读取）",
+            "",
+        ]
+    )
+
+
+def plan_pack(faces: dict[str, Image.Image], settings: PackSettings) -> PackPlan:
+    """计算导出路径与预估大小，不写磁盘。"""
+    issues = settings.validate()
+    if issues:
+        raise ImageError("；".join(issues))
+    _check_faces(faces, settings.face_size)
+    raw_name = str(settings.pack_name or "").strip()
+    name = sanitize_pack_name(raw_name)
+    if name != raw_name:
+        raise ImageError(
+            "资源包名称不合法：不能包含 \\ / : * ? \" < > | 等字符，首尾不能有空格或句点"
+        )
+    base = Path(settings.output_dir).expanduser() if settings.output_dir else Path.cwd() / "output"
+    pack_dir = (base / name).resolve()
+    zip_path = (base / f"{name}.zip").resolve()
+    width = settings.face_size * 3
+    height = settings.face_size * 2
+    entries = list(_planned_entries(settings))
+    # 粗略估算：PNG 压缩后约为原始像素的 25%~40%，这里取 33% 再加配置与压缩包开销
+    raw = width * height * 3
+    estimated = int(raw * 0.33) + 8192
+    return PackPlan(
+        pack_dir=pack_dir,
+        zip_path=zip_path,
+        pack_format=int(settings.pack_format),
+        face_size=settings.face_size,
+        texture_width=width,
+        texture_height=height,
+        estimated_zip_size=estimated,
+        entries=tuple(entries),
+    )
+
+
+def _planned_entries(settings: PackSettings) -> list[str]:
+    entries = [PACK_MCMETA_NAME, "README.txt", f"{SKY_DIR.as_posix()}/{SKY_TEXTURE_NAME}", f"{SKY_DIR.as_posix()}/{SKY_PROPERTIES_NAME}"]
+    if settings.export_faces:
+        entries.extend(f"cubemap/{face}.png" for face in FACE_ORDER)
+    return [zip_entry_name("", entry) for entry in entries]
+
+
+def build_pack(
+    faces: dict[str, Image.Image],
+    settings: PackSettings,
+    *,
+    progress: ProgressCallback | None = None,
+) -> BuildResult:
+    """在磁盘上生成资源包目录，并按需打包成 ZIP。"""
+    issues = settings.validate()
+    if issues:
+        raise ImageError("；".join(issues))
+    _check_faces(faces, settings.face_size)
+    plan = plan_pack(faces, settings)
+
+    def report(value: int, message: str) -> None:
+        if progress is not None:
+            progress(max(0, min(100, value)), message)
+
+    report(2, "正在准备输出目录…")
+    pack_dir = plan.pack_dir
+    if pack_dir.exists():
+        shutil.rmtree(pack_dir)
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    pack_dir.parent.mkdir(parents=True, exist_ok=True)
+
+    sky_dir = pack_dir / SKY_DIR
+    sky_dir.mkdir(parents=True, exist_ok=True)
+
+    report(10, "正在写入 pack.mcmeta…")
+    mcmeta = build_pack_mcmeta(settings)
+    _write_json(pack_dir / PACK_MCMETA_NAME, mcmeta)
+    (pack_dir / "README.txt").write_text(_readme_text(settings), encoding="utf-8")
+
+    report(25, "正在写入天空贴图…")
+    texture = _compose_checked(faces, settings.face_size)
+    save_png(texture, sky_dir / SKY_TEXTURE_NAME)
+
+    report(55, "正在写入 sky0.properties…")
+    (sky_dir / SKY_PROPERTIES_NAME).write_text(
+        sky_properties_text(settings.sky), encoding="utf-8"
+    )
+
+    if settings.export_faces:
+        report(70, "正在导出六面 PNG…")
+        faces_dir = pack_dir / "cubemap"
+        faces_dir.mkdir(parents=True, exist_ok=True)
+        for face in FACE_ORDER:
+            save_png(ensure_rgb(faces[face]), faces_dir / f"{face}.png")
+
+    files = tuple(sorted(path for path in pack_dir.rglob("*") if path.is_file()))
+    problems = validate_pack_structure(pack_dir, settings)
+    warnings = tuple(problems)
+
+    zip_path: Path | None = None
+    zip_size = 0
+    if settings.export_zip:
+        report(85, "正在打包 ZIP…")
+        zip_path = plan.zip_path
+        zip_size = create_zip(pack_dir, zip_path)
+        report(95, "ZIP 打包完成…")
+
+    report(100, "资源包生成完成")
+    return BuildResult(
+        pack_dir=pack_dir,
+        zip_path=zip_path,
+        pack_format=int(settings.pack_format),
+        face_size=settings.face_size,
+        files=files,
+        zip_size=zip_size,
+        warnings=warnings,
+    )
+
+
+def create_zip(pack_dir: str | Path, zip_path: str | Path) -> int:
+    """把资源包目录打包成 ZIP（pack.mcmeta 位于压缩包根目录），返回字节数。"""
+    source = Path(pack_dir)
+    target = Path(zip_path)
+    if not source.is_dir():
+        raise ImageError(f"资源包目录不存在：{source}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        target.unlink()
+    files = sorted(path for path in source.rglob("*") if path.is_file())
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for path in files:
+            archive.write(path, arcname=path.relative_to(source).as_posix())
+    return target.stat().st_size
+
+
+def validate_pack_structure(pack_dir: str | Path, settings: PackSettings | None = None) -> list[str]:
+    """检查资源包目录结构是否完整，返回问题列表（空列表表示通过）。"""
+    root = Path(pack_dir)
+    problems: list[str] = []
+    if not root.is_dir():
+        return [f"资源包目录不存在：{root}"]
+
+    mcmeta_path = root / PACK_MCMETA_NAME
+    if not mcmeta_path.is_file():
+        problems.append("缺少 pack.mcmeta")
+    else:
+        try:
+            meta = json.loads(mcmeta_path.read_text(encoding="utf-8"))
+            pack = meta.get("pack", {})
+            if not isinstance(pack.get("pack_format"), int):
+                problems.append("pack.mcmeta 缺少整数 pack_format")
+            if not str(pack.get("description", "")).strip():
+                problems.append("pack.mcmeta 缺少 description")
+            if settings is not None and pack.get("pack_format") != settings.pack_format:
+                problems.append(
+                    f"pack.mcmeta 的 pack_format={pack.get('pack_format')} 与设置 {settings.pack_format} 不一致"
+                )
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"pack.mcmeta 无法解析：{exc}")
+
+    sky_dir = root / SKY_DIR
+    texture = sky_dir / SKY_TEXTURE_NAME
+    props = sky_dir / SKY_PROPERTIES_NAME
+    if not texture.is_file():
+        problems.append(f"缺少 {SKY_DIR.as_posix()}/{SKY_TEXTURE_NAME}")
+    if not props.is_file():
+        problems.append(f"缺少 {SKY_DIR.as_posix()}/{SKY_PROPERTIES_NAME}")
+    if texture.is_file() and settings is not None:
+        try:
+            with Image.open(texture) as image:
+                expected = (settings.face_size * 3, settings.face_size * 2)
+                if image.size != expected:
+                    problems.append(
+                        f"sky0.png 尺寸 {image.size[0]}×{image.size[1]} 与预期 "
+                        f"{expected[0]}×{expected[1]} 不一致"
+                    )
+        except OSError as exc:
+            problems.append(f"sky0.png 无法读取：{exc}")
+    if props.is_file():
+        text = props.read_text(encoding="utf-8", errors="replace")
+        if "source=" not in text:
+            problems.append("sky0.properties 缺少 source 配置")
+    return problems
+
+
+def _check_faces(faces: dict[str, Image.Image], face_size: int) -> None:
+    missing = validate_faces_dict(faces, face_size)
+    if missing:
+        raise ImageError(missing[0])
+
+
+def _compose_checked(faces: dict[str, Image.Image], face_size: int) -> Image.Image:
+    from core.cubemap import compose_sky_texture
+
+    return compose_sky_texture(faces, face_size)
+
+
+def _write_json(path: Path, payload: dict) -> None:
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )

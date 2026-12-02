@@ -1,6 +1,8 @@
 """生成 Minecraft Java 资源包（OptiFine 自定义天空）并打包成 ZIP。
 
-资源包目录结构（对应 ai.md）::
+资源包目录结构随目标版本变化：
+
+- 现代版本（1.13+）::
 
     MySkyPack/
     ├── pack.mcmeta
@@ -10,6 +12,12 @@
     └── assets/minecraft/optifine/sky/world0/
         ├── sky0.png
         └── sky0.properties
+
+- Minecraft 1.8.9（OptiFine 旧版布局，编号从 1 开始）::
+
+    └── assets/minecraft/mcpatcher/sky/world0/
+        ├── sky1.png
+        └── sky1.properties
 """
 
 from __future__ import annotations
@@ -17,7 +25,7 @@ from __future__ import annotations
 import json
 import shutil
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -25,17 +33,23 @@ from typing import Callable
 from PIL import Image
 
 from core.optifine_converter import sky_properties_text
-from models.settings import FACE_LABELS_ZH, FACE_ORDER, PackSettings
+from models.settings import (
+    FACE_LABELS_ZH,
+    FACE_ORDER,
+    MODERN_SKY_LAYOUT,
+    PackLayout,
+    PackSettings,
+    pack_layout_for,
+)
 from utils.image_utils import ImageError, ensure_rgb, human_size, save_png
 from utils.validation import sanitize_pack_name, validate_faces_dict, zip_entry_name
 
 ProgressCallback = Callable[[int, str], None]
 
-#: 资源包内天空配置所在目录
-SKY_DIR = Path("assets") / "minecraft" / "optifine" / "sky" / "world0"
-#: sky0.png / sky0.properties 的文件名
-SKY_TEXTURE_NAME = "sky0.png"
-SKY_PROPERTIES_NAME = "sky0.properties"
+#: 默认（现代）布局常量，保留给外部代码/测试引用；实际布局请用 pack_layout_for()
+SKY_DIR = Path(MODERN_SKY_LAYOUT.sky_dir)
+SKY_TEXTURE_NAME = MODERN_SKY_LAYOUT.texture_name
+SKY_PROPERTIES_NAME = MODERN_SKY_LAYOUT.properties_name
 #: pack.mcmeta 文件名
 PACK_MCMETA_NAME = "pack.mcmeta"
 
@@ -52,6 +66,7 @@ class PackPlan:
     texture_height: int
     estimated_zip_size: int
     entries: tuple[str, ...]
+    layout: PackLayout = MODERN_SKY_LAYOUT
 
     @property
     def estimated_zip_text(self) -> str:
@@ -60,6 +75,10 @@ class PackPlan:
     @property
     def texture_text(self) -> str:
         return f"{self.texture_width}×{self.texture_height}"
+
+    @property
+    def layout_label(self) -> str:
+        return self.layout.label_zh
 
 
 @dataclass(frozen=True)
@@ -73,6 +92,7 @@ class BuildResult:
     files: tuple[Path, ...] = ()
     zip_size: int = 0
     warnings: tuple[str, ...] = ()
+    layout_label: str = ""
 
     @property
     def file_count(self) -> int:
@@ -87,6 +107,8 @@ class BuildResult:
         if self.zip_path is not None:
             lines.append(f"ZIP 文件：{self.zip_path}（{self.zip_size_text}）")
         lines.append(f"pack_format：{self.pack_format}，单面 {self.face_size}px")
+        if self.layout_label:
+            lines.append(f"目录布局：{self.layout_label}")
         lines.extend(f"提示：{warning}" for warning in self.warnings)
         return "\n".join(lines)
 
@@ -105,25 +127,36 @@ def build_pack_mcmeta(settings: PackSettings) -> dict:
     }
 
 
-def _readme_text(settings: PackSettings) -> str:
+def _readme_text(settings: PackSettings, layout: PackLayout | None = None) -> str:
+    layout = layout or pack_layout_for(settings.mc_version)
+    legacy_note = ""
+    if layout is not MODERN_SKY_LAYOUT:
+        legacy_note = (
+            "注意：本资源包面向 Minecraft 1.8.9，使用 OptiFine 旧版 sky 目录，"
+            "天空文件编号从 sky1 开始（sky0.* 不会被 1.8.9 读取）。"
+        )
     return "\n".join(
         [
             f"{settings.pack_name}",
             "",
             "这是一个 Minecraft Java 版 OptiFine 自定义天空资源包。",
+            f"目标版本：{settings.mc_version}（pack_format {settings.pack_format}）",
             f"单面分辨率：{settings.face_size}×{settings.face_size}",
-            f"pack_format：{settings.pack_format}（对应 {settings.mc_version}）",
+            f"天空布局：{layout.label_zh}",
             f"生成时间：{_now_text()}",
             "",
             "安装方法：",
-            "1. 确认已安装 OptiFine（Custom Sky 功能依赖 OptiFine）；",
+            "1. 确认已安装对应版本的 OptiFine（Custom Sky 功能依赖 OptiFine；"
+            "1.8.9 需要使用 OptiFine 1.8.9）；",
             "2. 把压缩包（或本文件夹）放入 .minecraft/resourcepacks/；",
             "3. 在游戏「选项 → 资源包」中启用；",
             "4. 若天空不显示，检查天空参数与游戏内时间是否在淡入淡出区间内。",
             "",
+            legacy_note,
+            "",
             "目录说明：",
-            f"  {SKY_DIR / SKY_TEXTURE_NAME}       —— 天空贴图（3×2 六面）",
-            f"  {SKY_DIR / SKY_PROPERTIES_NAME}    —— 天空参数",
+            f"  {layout.texture_relpath}       —— 天空贴图（3×2 六面）",
+            f"  {layout.properties_relpath}    —— 天空参数",
             "  cubemap/                          —— 六面独立 PNG（可选，游戏不读取）",
             "",
         ]
@@ -142,12 +175,13 @@ def plan_pack(faces: dict[str, Image.Image], settings: PackSettings) -> PackPlan
         raise ImageError(
             "资源包名称不合法：不能包含 \\ / : * ? \" < > | 等字符，首尾不能有空格或句点"
         )
+    layout = pack_layout_for(settings.mc_version)
     base = Path(settings.output_dir).expanduser() if settings.output_dir else Path.cwd() / "output"
     pack_dir = (base / name).resolve()
     zip_path = (base / f"{name}.zip").resolve()
     width = settings.face_size * 3
     height = settings.face_size * 2
-    entries = list(_planned_entries(settings))
+    entries = list(_planned_entries(settings, layout))
     # 粗略估算：PNG 压缩后约为原始像素的 25%~40%，这里取 33% 再加配置与压缩包开销
     raw = width * height * 3
     estimated = int(raw * 0.33) + 8192
@@ -160,11 +194,18 @@ def plan_pack(faces: dict[str, Image.Image], settings: PackSettings) -> PackPlan
         texture_height=height,
         estimated_zip_size=estimated,
         entries=tuple(entries),
+        layout=layout,
     )
 
 
-def _planned_entries(settings: PackSettings) -> list[str]:
-    entries = [PACK_MCMETA_NAME, "README.txt", f"{SKY_DIR.as_posix()}/{SKY_TEXTURE_NAME}", f"{SKY_DIR.as_posix()}/{SKY_PROPERTIES_NAME}"]
+def _planned_entries(settings: PackSettings, layout: PackLayout | None = None) -> list[str]:
+    layout = layout or pack_layout_for(settings.mc_version)
+    entries = [
+        PACK_MCMETA_NAME,
+        "README.txt",
+        layout.texture_relpath,
+        layout.properties_relpath,
+    ]
     if settings.export_faces:
         entries.extend(f"cubemap/{face}.png" for face in FACE_ORDER)
     return [zip_entry_name("", entry) for entry in entries]
@@ -194,21 +235,26 @@ def build_pack(
     pack_dir.mkdir(parents=True, exist_ok=True)
     pack_dir.parent.mkdir(parents=True, exist_ok=True)
 
-    sky_dir = pack_dir / SKY_DIR
+    layout = plan.layout
+    sky_dir = pack_dir / layout.sky_dir
     sky_dir.mkdir(parents=True, exist_ok=True)
 
     report(10, "正在写入 pack.mcmeta…")
     mcmeta = build_pack_mcmeta(settings)
     _write_json(pack_dir / PACK_MCMETA_NAME, mcmeta)
-    (pack_dir / "README.txt").write_text(_readme_text(settings), encoding="utf-8")
+    (pack_dir / "README.txt").write_text(
+        _readme_text(settings, layout), encoding="utf-8"
+    )
 
     report(25, "正在写入天空贴图…")
     texture = _compose_checked(faces, settings.face_size)
-    save_png(texture, sky_dir / SKY_TEXTURE_NAME)
+    save_png(texture, sky_dir / layout.texture_name)
 
-    report(55, "正在写入 sky0.properties…")
-    (sky_dir / SKY_PROPERTIES_NAME).write_text(
-        sky_properties_text(settings.sky), encoding="utf-8"
+    report(55, f"正在写入 {layout.properties_name}…")
+    # source 始终指向同目录下的贴图文件名（1.8.9 为 ./sky1.png）
+    properties = settings.sky.replace(source=f"./{layout.texture_name}")
+    (sky_dir / layout.properties_name).write_text(
+        sky_properties_text(properties), encoding="utf-8"
     )
 
     if settings.export_faces:
@@ -239,6 +285,7 @@ def build_pack(
         files=files,
         zip_size=zip_size,
         warnings=warnings,
+        layout_label=layout.label_zh,
     )
 
 
@@ -283,28 +330,41 @@ def validate_pack_structure(pack_dir: str | Path, settings: PackSettings | None 
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"pack.mcmeta 无法解析：{exc}")
 
-    sky_dir = root / SKY_DIR
-    texture = sky_dir / SKY_TEXTURE_NAME
-    props = sky_dir / SKY_PROPERTIES_NAME
+    layout = pack_layout_for(settings.mc_version) if settings is not None else MODERN_SKY_LAYOUT
+    sky_dir = root / layout.sky_dir
+    texture = sky_dir / layout.texture_name
+    props = sky_dir / layout.properties_name
     if not texture.is_file():
-        problems.append(f"缺少 {SKY_DIR.as_posix()}/{SKY_TEXTURE_NAME}")
+        problems.append(f"缺少 {layout.texture_relpath}")
     if not props.is_file():
-        problems.append(f"缺少 {SKY_DIR.as_posix()}/{SKY_PROPERTIES_NAME}")
+        problems.append(f"缺少 {layout.properties_relpath}")
     if texture.is_file() and settings is not None:
         try:
             with Image.open(texture) as image:
                 expected = (settings.face_size * 3, settings.face_size * 2)
                 if image.size != expected:
                     problems.append(
-                        f"sky0.png 尺寸 {image.size[0]}×{image.size[1]} 与预期 "
+                        f"{layout.texture_name} 尺寸 {image.size[0]}×{image.size[1]} 与预期 "
                         f"{expected[0]}×{expected[1]} 不一致"
                     )
         except OSError as exc:
-            problems.append(f"sky0.png 无法读取：{exc}")
+            problems.append(f"{layout.texture_name} 无法读取：{exc}")
     if props.is_file():
         text = props.read_text(encoding="utf-8", errors="replace")
         if "source=" not in text:
-            problems.append("sky0.properties 缺少 source 配置")
+            problems.append(f"{layout.properties_name} 缺少 source 配置")
+        else:
+            source_value = ""
+            for line in text.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("source="):
+                    source_value = stripped.partition("=")[2].strip()
+                    break
+            if source_value and Path(source_value).name != layout.texture_name:
+                problems.append(
+                    f"{layout.properties_name} 的 source 指向 {source_value}，"
+                    f"与布局要求的 {layout.texture_name} 不一致"
+                )
     return problems
 
 

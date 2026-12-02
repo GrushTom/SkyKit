@@ -126,6 +126,8 @@ class SettingsPanel(QWidget):
 
     #: 用户点「选择图片」
     import_requested = Signal()
+    #: 用户点「调整图片…」（打开原尺寸查看 / 比例框选页）
+    adjust_requested = Signal()
     #: 用户在面板内拖入图片文件（绝对路径）
     file_dropped = Signal(str)
     #: 用户手动改了图片类型下拉（ImageKind.value 字符串）
@@ -272,6 +274,21 @@ class SettingsPanel(QWidget):
         self._import_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._import_button.setMinimumHeight(32)
 
+        self._adjust_button = QPushButton("调整图片…")
+        self._adjust_button.setObjectName("adjustButton")
+        self._adjust_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._adjust_button.setMinimumHeight(32)
+        self._adjust_button.setEnabled(False)
+        self._adjust_button.setToolTip(
+            "以原尺寸查看图片，拖框选择需要的区域，或一键缩放成正确比例"
+        )
+
+        import_row = QHBoxLayout()
+        import_row.setContentsMargins(0, 0, 0, 0)
+        import_row.setSpacing(8)
+        import_row.addWidget(self._import_button, 3)
+        import_row.addWidget(self._adjust_button, 2)
+
         self._preview = QLabel("尚未导入图片")
         self._preview.setObjectName("ImagePreview")
         self._preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -312,7 +329,7 @@ class SettingsPanel(QWidget):
 
         layout.addWidget(self._drop_title)
         layout.addWidget(self._drop_subtitle)
-        layout.addWidget(self._import_button)
+        layout.addLayout(import_row)
         layout.addWidget(self._preview)
         layout.addWidget(self._file_name_label)
         layout.addWidget(self._size_label)
@@ -450,6 +467,7 @@ class SettingsPanel(QWidget):
 
     def _connect_signals(self) -> None:
         self._import_button.clicked.connect(self._on_import_clicked)
+        self._adjust_button.clicked.connect(self._on_adjust_clicked)
         self._generate_button.clicked.connect(self._on_generate_clicked)
 
         self._kind_combo.currentIndexChanged.connect(self._on_kind_index_changed)
@@ -470,6 +488,11 @@ class SettingsPanel(QWidget):
         if self._busy:
             return
         self.import_requested.emit()
+
+    def _on_adjust_clicked(self) -> None:
+        if self._busy or not self._has_image:
+            return
+        self.adjust_requested.emit()
 
     def _on_generate_clicked(self) -> None:
         if self._busy or not self._has_image:
@@ -652,6 +675,7 @@ class SettingsPanel(QWidget):
         interactive = not self._busy
         for widget in (
             self._import_button,
+            self._adjust_button,
             self._kind_combo,
             self._face_size_combo,
             self._blend_combo,
@@ -770,6 +794,7 @@ class SettingsPanel(QWidget):
 
     def _update_generate_button(self) -> None:
         self._generate_button.setEnabled(self._has_image and not self._busy)
+        self._adjust_button.setEnabled(self._has_image and not self._busy)
 
     def _set_file_name(self, name: str) -> None:
         self._file_name = str(name)

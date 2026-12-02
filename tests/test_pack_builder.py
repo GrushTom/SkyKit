@@ -21,7 +21,14 @@ from core.pack_builder import (
     plan_pack,
     validate_pack_structure,
 )
-from models.settings import FACE_ORDER, PackSettings, pack_format_for
+from models.settings import (
+    FACE_ORDER,
+    LEGACY_SKY_LAYOUT,
+    MODERN_SKY_LAYOUT,
+    PackSettings,
+    pack_format_for,
+    pack_layout_for,
+)
 from utils.image_utils import ImageError
 
 
@@ -178,3 +185,79 @@ def test_build_pack_mcmeta_matches_pack_format() -> None:
     meta = build_pack_mcmeta(settings)
     assert meta["pack"]["pack_format"] == 46
     assert "description" in meta["pack"]
+
+
+# ---------------------------------------------------------------------------
+# Minecraft 1.8.9（OptiFine 旧版 mcpatcher 布局）
+# ---------------------------------------------------------------------------
+
+
+def make_legacy_settings(output_dir) -> PackSettings:
+    settings = PackSettings(
+        face_size=256,
+        output_dir=str(output_dir),
+        pack_name="MySkyPack189",
+        mc_version="1.8.9",
+        export_zip=True,
+        export_faces=True,
+    )
+    settings.sync_pack_format()
+    return settings
+
+
+def test_pack_layout_for_versions() -> None:
+    assert pack_format_for("1.8.9") == 1
+    assert pack_layout_for("1.8.9") is LEGACY_SKY_LAYOUT
+    assert pack_layout_for("1.20.1") is MODERN_SKY_LAYOUT
+    assert pack_layout_for("1.8.9").texture_relpath == (
+        "assets/minecraft/mcpatcher/sky/world0/sky1.png"
+    )
+    assert pack_layout_for("1.8.9").properties_relpath == (
+        "assets/minecraft/mcpatcher/sky/world0/sky1.properties"
+    )
+    assert pack_layout_for("1.20.1").texture_name == "sky0.png"
+
+
+def test_1_8_9_pack_uses_mcpatcher_layout(tmp_output) -> None:
+    settings = make_legacy_settings(tmp_output)
+    assert settings.pack_format == 1
+
+    result = build_pack(helpers.make_gradient_faces(size=256), settings)
+    pack_dir = result.pack_dir
+    legacy_dir = pack_dir / LEGACY_SKY_LAYOUT.sky_dir
+    texture = legacy_dir / LEGACY_SKY_LAYOUT.texture_name
+    properties = legacy_dir / LEGACY_SKY_LAYOUT.properties_name
+
+    assert texture.is_file()
+    assert properties.is_file()
+    assert not (pack_dir / MODERN_SKY_LAYOUT.sky_dir).exists()
+    assert "1.8.9" in result.layout_label
+
+    text = properties.read_text(encoding="utf-8")
+    assert "source=./sky1.png" in text
+    for key in ("startFadeIn", "endFadeIn", "startFadeOut", "endFadeOut"):
+        assert key in text
+
+    meta = json.loads((pack_dir / PACK_MCMETA_NAME).read_text(encoding="utf-8"))
+    assert meta["pack"]["pack_format"] == 1
+
+    with zipfile.ZipFile(result.zip_path) as archive:
+        names = set(archive.namelist())
+    assert LEGACY_SKY_LAYOUT.texture_relpath in names
+    assert LEGACY_SKY_LAYOUT.properties_relpath in names
+    assert MODERN_SKY_LAYOUT.texture_relpath not in names
+
+    assert validate_pack_structure(pack_dir, settings) == []
+    readme = (pack_dir / "README.txt").read_text(encoding="utf-8")
+    assert "1.8.9" in readme
+    assert "sky1" in readme
+
+
+def test_modern_pack_keeps_optifine_layout(tmp_output) -> None:
+    settings = make_settings(tmp_output)
+    result = build_pack(helpers.make_gradient_faces(size=256), settings)
+    assert (result.pack_dir / MODERN_SKY_LAYOUT.sky_dir / "sky0.png").is_file()
+    assert not (result.pack_dir / LEGACY_SKY_LAYOUT.sky_dir).exists()
+    text = (result.pack_dir / MODERN_SKY_LAYOUT.properties_relpath).read_text(encoding="utf-8")
+    assert "source=./sky0.png" in text
+    assert validate_pack_structure(result.pack_dir, settings) == []

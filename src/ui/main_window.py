@@ -31,12 +31,14 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSplitter,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from core.image_adjust import aspect_for_kind, ratio_matches
 from core.image_detector import DetectionResult, detect_image
-from core.image_loader import LoadedImage, load_image
+from core.image_loader import LoadedImage, load_image, load_pil
 from core.optifine_converter import ConversionResult, convert_image
 from core.pack_builder import BuildResult, PackPlan, build_pack, plan_pack
 from models.settings import (
@@ -47,13 +49,14 @@ from models.settings import (
     PackSettings,
     pack_format_for,
 )
+from ui.image_editor import ImageEditorWidget
 from ui.preview_widget import PreviewWidget
 from ui.settings_panel import SettingsPanel
 from utils.image_utils import ImageError, human_size
 from utils.validation import sanitize_pack_name, validate_pack_name
 
 APP_TITLE = "MC 天空材质包工具"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 #: 预览背景选项（与 preview.js 的 BG_MODES 对应）
 PREVIEW_BACKGROUNDS: tuple[tuple[str, str], ...] = (
@@ -61,6 +64,27 @@ PREVIEW_BACKGROUNDS: tuple[tuple[str, str], ...] = (
     ("black", "纯黑"),
     ("gradient", "渐变"),
 )
+
+
+def _aspect_ratio_label(aspect: float) -> str:
+    if abs(aspect - 2.0) < 1e-6:
+        return "2:1（360° 全景）"
+    if abs(aspect - 1.5) < 1e-6:
+        return "3:2（立方体贴图 / 普通 3×2）"
+    return f"{aspect:.2f}:1"
+
+
+def aspect_mismatch_hint(width: int, height: int, kind: ImageKind) -> str:
+    """根据目标类型生成中文比例提示（符合时返回正向说明）。"""
+    if width <= 0 or height <= 0:
+        return ""
+    aspect = aspect_for_kind(kind)
+    if ratio_matches(width, height, aspect):
+        return f"宽高比符合要求（{_aspect_ratio_label(aspect)}）。"
+    return (
+        f"当前比例 {width / height:.2f}:1，不符合 {_aspect_ratio_label(aspect)} 的要求；"
+        "可点左侧「调整图片…」在原尺寸视图中框选，或一键缩放成正确比例。"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -207,6 +231,8 @@ class MainWindow(QMainWindow):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._loaded: LoadedImage | None = None
+        self._original_loaded: LoadedImage | None = None
+        self._edited_image: Image.Image | None = None
         self._detection: DetectionResult | None = None
         self._result: ConversionResult | None = None
         self._plan: PackPlan | None = None
@@ -279,20 +305,34 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
+        self._center_tabs = QTabWidget(container)
+        self._center_tabs.setObjectName("CenterTabs")
+
+        # ---- 3D 预览页 ----
+        preview_page = QWidget()
+        preview_layout = QVBoxLayout(preview_page)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
+        preview_layout.setSpacing(8)
+
         header = QHBoxLayout()
-        title = QLabel("3D 预览")
-        title.setObjectName("SectionTitle")
         hint = QLabel("拖动旋转视角 · 滚轮缩放 · 显示的始终是转换后的立方体贴图")
         hint.setObjectName("HintLabel")
-        header.addWidget(title)
         header.addStretch(1)
         header.addWidget(hint)
-        layout.addLayout(header)
+        preview_layout.addLayout(header)
 
         self._preview.setMinimumHeight(360)
         self._preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        layout.addWidget(self._preview, 1)
-        layout.addWidget(self._build_preview_toolbar(container))
+        preview_layout.addWidget(self._preview, 1)
+        preview_layout.addWidget(self._build_preview_toolbar(preview_page))
+
+        # ---- 图片调整页 ----
+        self._editor = ImageEditorWidget()
+        self._editor.setMinimumHeight(420)
+
+        self._center_tabs.addTab(preview_page, "3D 预览")
+        self._center_tabs.addTab(self._editor, "图片调整")
+        layout.addWidget(self._center_tabs, 1)
         return container
 
     def _build_preview_toolbar(self, parent: QWidget) -> QWidget:
@@ -518,6 +558,7 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         self._panel.import_requested.connect(self._choose_image)
+        self._panel.adjust_requested.connect(self._open_image_editor)
         self._panel.file_dropped.connect(self._start_load)
         self._panel.generate_requested.connect(self._start_convert)
         self._panel.face_size_changed.connect(lambda _size: self._on_panel_changed())
@@ -526,6 +567,10 @@ class MainWindow(QMainWindow):
 
         self._preview.ready.connect(self._on_preview_ready)
         self._preview.error.connect(self._on_preview_error)
+
+        self._editor.edit_applied.connect(self._on_image_edited)
+        self._editor.revert_requested.connect(self._on_revert_image)
+        self._editor.back_requested.connect(lambda: self._center_tabs.setCurrentIndex(0))
 
         self._reset_view_button.clicked.connect(self._preview.reset_view)
         self._auto_rotate_check.toggled.connect(self._on_preview_option_changed)
@@ -601,8 +646,18 @@ class MainWindow(QMainWindow):
         worker.start()
 
     def _on_loaded(self, loaded: LoadedImage, detection: DetectionResult) -> None:
+        self._original_loaded = loaded
+        self._edited_image = None
         self._loaded = loaded
         self._detection = detection
+
+        target_kind = self._current_target_kind()
+        self._editor.set_image(loaded.image, target_kind, self._panel.current_face_size())
+        matches = self._ratio_ok(loaded.width, loaded.height, target_kind)
+        hint = detection.summary_zh()
+        if not matches:
+            hint = f"{hint}\n{aspect_mismatch_hint(loaded.width, loaded.height, target_kind)}"
+
         thumbnail = pil_to_pixmap(loaded.image, 260)
         self._panel.set_image_info(
             file_name=loaded.display_name,
@@ -610,7 +665,7 @@ class MainWindow(QMainWindow):
             height=loaded.height,
             kind_text=detection.kind_label,
             thumbnail=thumbnail,
-            hint=detection.summary_zh(),
+            hint=hint,
         )
         if not detection.needs_user_choice:
             self._panel.set_detected_kind(detection.kind.value)
@@ -619,18 +674,115 @@ class MainWindow(QMainWindow):
             f"{loaded.aspect_text}）：{detection.kind_label}"
         )
         self._set_busy(False)
-        self._status("图片已载入，正在自动转换…")
         if detection.needs_user_choice:
+            self._center_tabs.setCurrentWidget(self._editor)
             QMessageBox.information(
                 self,
                 "请确认图片类型",
                 "这张图片的宽高比不是 2:1（360° 全景图）也不是 3:2（立方体贴图），\n"
                 "无法自动判断类型。\n\n"
-                "请在左侧「图片类型」中手动选择后再点击「制作图片」。",
+                "请在左侧「图片类型」中手动选择后再点击「制作图片」。\n"
+                "也可以在「图片调整」页按所选比例框选或一键缩放图片。",
             )
             self._status("请选择图片类型后点击「制作图片」")
             return
+        if not matches:
+            self._center_tabs.setCurrentWidget(self._editor)
+            self._log(aspect_mismatch_hint(loaded.width, loaded.height, target_kind))
+            self._status("图片比例不符合当前类型要求，请在「图片调整」中框选或一键缩放")
+            return
+        self._status("图片已载入，正在自动转换…")
         QTimer.singleShot(0, self._start_convert)
+
+    # ------------------------------------------------------------------
+    # 图片调整
+    # ------------------------------------------------------------------
+
+    def _current_target_kind(self) -> ImageKind:
+        """当前用于计算目标宽高比的图片类型（AUTO 时退回自动检测结果）。"""
+        kind = self._panel.current_kind()
+        if kind is not ImageKind.AUTO:
+            return kind
+        if self._detection is not None and self._detection.kind is not ImageKind.AUTO:
+            return self._detection.kind
+        return ImageKind.CUBEMAP
+
+    def _ratio_ok(self, width: int, height: int, kind: ImageKind) -> bool:
+        if width <= 0 or height <= 0:
+            return False
+        return ratio_matches(width, height, aspect_for_kind(kind))
+
+    def _open_image_editor(self) -> None:
+        if self._loaded is None:
+            self._warn("请先导入一张天空图片。")
+            return
+        self._editor.set_target(self._current_target_kind(), self._panel.current_face_size())
+        self._center_tabs.setCurrentWidget(self._editor)
+        self._status("图片调整：拖动选择框自由框选，或点「一键缩放」")
+
+    def _on_image_edited(self, image: Image.Image) -> None:
+        if self._loaded is None:
+            return
+        base_name = self._loaded.display_name
+        if base_name.endswith("（已调整）"):
+            base_name = base_name[: -len("（已调整）")]
+        try:
+            loaded = load_pil(image, name=f"{base_name}（已调整）")
+        except ImageError as exc:
+            self._warn(str(exc))
+            return
+        self._edited_image = loaded.image
+        self._loaded = loaded
+        self._detection = detect_image(loaded.image)
+        target_kind = self._current_target_kind()
+        self._editor.set_image(
+            loaded.image, target_kind, self._panel.current_face_size(), adjusted=True
+        )
+        hint = f"已应用图片调整：{loaded.width}×{loaded.height}（{loaded.aspect_text}）"
+        self._refresh_panel_image_info(hint)
+        self._log(hint)
+        self._center_tabs.setCurrentIndex(0)
+        QTimer.singleShot(0, self._start_convert)
+
+    def _on_revert_image(self) -> None:
+        if self._original_loaded is None:
+            return
+        self._loaded = self._original_loaded
+        self._edited_image = None
+        self._detection = detect_image(self._original_loaded.image)
+        if not self._detection.needs_user_choice:
+            self._panel.set_detected_kind(self._detection.kind.value)
+        target_kind = self._current_target_kind()
+        self._editor.set_image(
+            self._original_loaded.image,
+            target_kind,
+            self._panel.current_face_size(),
+            adjusted=False,
+        )
+        hint = (
+            f"已恢复原图：{self._original_loaded.width}×{self._original_loaded.height}"
+            f"（{self._original_loaded.aspect_text}）"
+        )
+        self._refresh_panel_image_info(hint)
+        self._log(hint)
+        self._center_tabs.setCurrentIndex(0)
+        QTimer.singleShot(0, self._start_convert)
+
+    def _refresh_panel_image_info(self, hint: str = "") -> None:
+        loaded = self._loaded
+        if loaded is None:
+            return
+        kind_text = self._detection.kind_label if self._detection is not None else ""
+        if self._edited_image is not None:
+            kind_text = f"{kind_text}（已调整）"
+        self._panel.set_image_info(
+            file_name=loaded.display_name,
+            width=loaded.width,
+            height=loaded.height,
+            kind_text=kind_text,
+            thumbnail=pil_to_pixmap(loaded.image, 260),
+            hint=hint,
+        )
 
     # ------------------------------------------------------------------
     # 转换
@@ -859,6 +1011,7 @@ class MainWindow(QMainWindow):
     def _on_panel_changed(self) -> None:
         settings = self._panel.update_settings(self._settings)
         self._settings = settings
+        self._editor.set_target(self._current_target_kind(), settings.face_size)
         self._log(
             f"设置已更新：类型={settings.kind.value}，分辨率={settings.face_size}px"
         )
@@ -916,6 +1069,8 @@ class MainWindow(QMainWindow):
         self._busy = busy
         if hasattr(self._panel, "set_busy"):
             self._panel.set_busy(busy)
+        if hasattr(self, "_editor") and self._editor is not None:
+            self._editor.set_busy(busy)
         self._progress.setVisible(busy)
         if busy:
             self._progress.setValue(0)
@@ -966,7 +1121,9 @@ class MainWindow(QMainWindow):
             f"关于 {APP_TITLE}",
             f"<b>{APP_TITLE} v{APP_VERSION}</b><br><br>"
             "把任意图片转换为 Minecraft Java + OptiFine 自定义天空材质包。<br>"
-            "支持 360° 全景图、立方体贴图、普通 3×2 图片，自动处理六面朝向与接缝。<br><br>"
+            "支持 360° 全景图、立方体贴图、普通 3×2 图片，自动处理六面朝向与接缝。<br>"
+            "支持 OptiFine 现代布局与 Minecraft 1.8.9 旧版 mcpatcher 布局。<br>"
+            "导入后可在「图片调整」页以原尺寸查看、按比例框选或一键缩放。<br><br>"
             "技术栈：PySide6 / Pillow / NumPy / three.js。",
         )
 
@@ -1048,6 +1205,18 @@ QSplitter::handle:hover { background: #2c3242; }
   color: #6b768c;
 }
 QFrame#Toolbar { background: #1b1f27; border: 1px solid #262c38; border-radius: 8px; }
+
+QTabWidget#CenterTabs::pane { border: none; }
+QTabWidget#CenterTabs > QTabBar::tab {
+  background: #1b1f27; border: 1px solid #262c38; border-bottom: none;
+  border-top-left-radius: 8px; border-top-right-radius: 8px;
+  padding: 6px 18px; margin-right: 4px; color: #9aa4b8;
+}
+QTabWidget#CenterTabs > QTabBar::tab:selected { background: #232a37; color: #eef2fa; }
+QTabWidget#CenterTabs > QTabBar::tab:hover { color: #e6e9ef; }
+
+#AspectCropView { border: 1px solid #262c38; border-radius: 8px; background: #10131a; }
+#adjustButton { padding: 5px 8px; font-size: 12px; }
 
 QPushButton {
   background: #262d3b; border: 1px solid #313a4d; border-radius: 7px;

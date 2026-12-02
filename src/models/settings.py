@@ -163,9 +163,10 @@ class SkyProperties:
 # Minecraft 版本 / pack_format
 # ---------------------------------------------------------------------------
 
-#: (MC 版本, pack_format)，按版本从新到旧排列。
+#: (MC 版本, pack_format)，按版本从新到旧排列；末尾单独列出仍被大量使用的 1.8.9
+#: （资源包格式 1，OptiFine 使用 mcpatcher/sky 旧版目录，见 pack_layout_for）。
 #: 说明：pack_format 不匹配只会让游戏显示"为旧版本/新版本制作"的提示，
-#: OptiFine 读取 optifine/sky 目录并不受影响；用户可按自己的版本选择。
+#: OptiFine 读取 sky 目录并不受影响；用户可按自己的版本选择。
 MC_VERSIONS: tuple[tuple[str, int], ...] = (
     ("1.21.4", 46),
     ("1.21.3", 42),
@@ -181,6 +182,7 @@ MC_VERSIONS: tuple[tuple[str, int], ...] = (
     ("1.16.5", 6),
     ("1.15.2", 5),
     ("1.14.4", 4),
+    ("1.8.9", 1),
 )
 
 DEFAULT_MC_VERSION = "1.20.1"
@@ -193,6 +195,65 @@ def pack_format_for(version: str) -> int:
         if name == version:
             return fmt
     return DEFAULT_PACK_FORMAT
+
+
+# ---------------------------------------------------------------------------
+# 资源包内的天空目录布局（随 Minecraft 版本变化）
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PackLayout:
+    """资源包内天空配置的目录与文件名布局。"""
+
+    #: 相对资源包根目录的天空目录（使用正斜杠）
+    sky_dir: str
+    #: 天空贴图文件名（3×2 六面总图）
+    texture_name: str
+    #: 天空参数文件名
+    properties_name: str
+    #: 中文说明（用于界面/日志提示）
+    label_zh: str
+
+    @property
+    def texture_relpath(self) -> str:
+        return f"{self.sky_dir}/{self.texture_name}"
+
+    @property
+    def properties_relpath(self) -> str:
+        return f"{self.sky_dir}/{self.properties_name}"
+
+
+#: Minecraft 1.13+（含 1.14~1.21）使用 OptiFine 现代布局
+MODERN_SKY_LAYOUT = PackLayout(
+    sky_dir="assets/minecraft/optifine/sky/world0",
+    texture_name="sky0.png",
+    properties_name="sky0.properties",
+    label_zh="OptiFine 现代布局（optifine/sky/world0/sky0.*）",
+)
+
+#: Minecraft 1.8.9（及更早的 OptiFine）只扫描 mcpatcher 旧版目录，且编号从 1 开始
+LEGACY_SKY_LAYOUT = PackLayout(
+    sky_dir="assets/minecraft/mcpatcher/sky/world0",
+    texture_name="sky1.png",
+    properties_name="sky1.properties",
+    label_zh="1.8.9 旧版布局（mcpatcher/sky/world0/sky1.*）",
+)
+
+#: 使用旧版 mcpatcher 布局的 Minecraft 版本
+LEGACY_LAYOUT_VERSIONS: tuple[str, ...] = ("1.8.9",)
+
+
+def pack_layout_for(version: str) -> PackLayout:
+    """按 Minecraft 版本返回天空目录布局。
+
+    1.8.9 的 OptiFine 只读取 ``assets/minecraft/mcpatcher/sky/world*/
+    sky<k>.properties``（k 从 1 开始），不会读取 ``sky0.*``；因此必须分流。
+    其余版本使用 ``assets/minecraft/optifine/sky/world0/sky0.*``。
+    """
+    if version in LEGACY_LAYOUT_VERSIONS:
+        return LEGACY_SKY_LAYOUT
+    return MODERN_SKY_LAYOUT
 
 
 # ---------------------------------------------------------------------------

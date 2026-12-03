@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcsky-pack-tool"
-version = "1.0.0"
+version = "1.3.0"
 description = "Minecraft OptiFine 自定义天空材质包制作工具（PySide6 桌面 GUI）"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,6 +31,7 @@ classifiers = [
 ]
 dependencies = [
     "PySide6>=6.5",
+    "fluent-blue[pyside6]>=0.2.0",
     "Pillow>=10.0",
     "numpy>=1.26",
 ]

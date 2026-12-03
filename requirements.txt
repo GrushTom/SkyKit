@@ -13,5 +13,6 @@
 #   - 所有图片处理均在本地完成，运行期不需要联网。
 
 PySide6>=6.5
+fluent-blue[pyside6]>=0.2.0
 Pillow>=10.0
 numpy>=1.26

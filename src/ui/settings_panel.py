@@ -21,20 +21,20 @@ from PySide6.QtCore import QSize, Qt, QTime, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
-    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QScrollArea,
     QSizePolicy,
     QTimeEdit,
     QVBoxLayout,
     QWidget,
 )
+
+from fluent_blue import Button, Card, PrimaryButton, Switch
 
 from models.settings import (
     BLEND_MODES,
@@ -202,18 +202,23 @@ class SettingsPanel(QWidget):
     # -- 通用小构件 -----------------------------------------------------
 
     @staticmethod
-    def _make_card(title: str = "", object_name: str = "Card") -> tuple[QFrame, QVBoxLayout]:
-        """创建一个分组卡片，返回 (卡片, 竖向布局)。"""
+    def _make_card(title: str = "", object_name: str = "Card") -> tuple[QWidget, QVBoxLayout]:
+        """创建一个分组卡片，返回 (卡片, 竖向布局)。
+
+        有标题时使用 Fluent Blue 的 ``Card``（由设计系统统一绘制背景/圆角/标题），
+        没有标题（导入区）时保留可拖拽高亮的 QFrame。
+        """
+        if title:
+            card = Card(title=title)
+            card.setObjectName(object_name)
+            return card, card.content_layout()
+
         card = QFrame()
         card.setObjectName(object_name)
         card.setFrameShape(QFrame.Shape.NoFrame)
         layout = QVBoxLayout(card)
         layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(8)
-        if title:
-            title_label = QLabel(title)
-            title_label.setObjectName("SectionTitle")
-            layout.addWidget(title_label)
         return card, layout
 
     @staticmethod
@@ -269,15 +274,12 @@ class SettingsPanel(QWidget):
         self._drop_subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._drop_subtitle.setWordWrap(True)
 
-        self._import_button = QPushButton("选择图片")
+        self._import_button = Button("选择图片", variant="outline")
         self._import_button.setObjectName("importButton")
-        self._import_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._import_button.setMinimumHeight(32)
+        self._import_button.setToolTip("选择要转换的图片文件")
 
-        self._adjust_button = QPushButton("调整图片…")
+        self._adjust_button = Button("调整图片…", variant="secondary")
         self._adjust_button.setObjectName("adjustButton")
-        self._adjust_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._adjust_button.setMinimumHeight(32)
         self._adjust_button.setEnabled(False)
         self._adjust_button.setToolTip(
             "以原尺寸查看图片，拖框选择需要的区域，或一键缩放成正确比例"
@@ -392,7 +394,7 @@ class SettingsPanel(QWidget):
         add_index = self._blend_combo.findData("add")
         self._blend_combo.setCurrentIndex(add_index if add_index >= 0 else 0)
 
-        self._rotate_check = QCheckBox("跟随太阳旋转")
+        self._rotate_check = Switch("跟随太阳旋转")
         self._rotate_check.setObjectName("rotateCheck")
         self._rotate_check.setChecked(True)
 
@@ -405,7 +407,7 @@ class SettingsPanel(QWidget):
         self._speed_spin.setAlignment(Qt.AlignmentFlag.AlignRight)
         self._speed_spin.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-        self._fade_check = QCheckBox("昼夜淡入淡出")
+        self._fade_check = Switch("昼夜淡入淡出")
         self._fade_check.setObjectName("fadeCheck")
         self._fade_check.setChecked(True)
 
@@ -440,24 +442,34 @@ class SettingsPanel(QWidget):
             time_grid.addWidget(edit, row, 1)
         time_grid.setColumnStretch(1, 1)
 
-        layout.addLayout(self._make_row("混合模式", self._blend_combo))
-        layout.addWidget(self._rotate_check)
-        layout.addLayout(self._make_row("旋转速度", self._speed_spin))
-        layout.addWidget(self._fade_check)
-        layout.addLayout(time_grid)
-        layout.addWidget(self._make_hint(self._fade_hint_text()))
+        # 天空参数总开关：关闭时隐藏下面的详细参数（参数值仍会写入资源包）
+        self._sky_toggle = Switch("显示天空参数")
+        self._sky_toggle.setObjectName("skyToggle")
+        self._sky_toggle.setChecked(True)
+        self._sky_toggle.setToolTip("关闭后隐藏天空参数；资源包仍按当前参数生成（默认值开箱可用）")
+
+        self._sky_details = QWidget()
+        details_layout = QVBoxLayout(self._sky_details)
+        details_layout.setContentsMargins(0, 0, 0, 0)
+        details_layout.setSpacing(8)
+        details_layout.addLayout(self._make_row("混合模式", self._blend_combo))
+        details_layout.addWidget(self._rotate_check)
+        details_layout.addLayout(self._make_row("旋转速度", self._speed_spin))
+        details_layout.addWidget(self._fade_check)
+        details_layout.addLayout(time_grid)
+        details_layout.addWidget(self._make_hint(self._fade_hint_text()))
+
+        layout.addWidget(self._sky_toggle)
+        layout.addWidget(self._sky_details)
 
         return card
 
     # -- 4. 制作按钮 ----------------------------------------------------
 
     def _build_generate_button(self) -> QWidget:
-        self._generate_button = QPushButton("制作图片")
-        # 主窗口 QSS 用 #PrimaryButton 美化大按钮
+        self._generate_button = PrimaryButton("制作图片", size="large", full_width=True)
         self._generate_button.setObjectName("PrimaryButton")
         self._generate_button.setProperty("primary", True)
-        self._generate_button.setMinimumHeight(44)
-        self._generate_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._generate_button.setEnabled(False)
         return self._generate_button
 
@@ -474,6 +486,7 @@ class SettingsPanel(QWidget):
         self._face_size_combo.currentIndexChanged.connect(self._on_face_size_index_changed)
 
         self._blend_combo.currentIndexChanged.connect(self._on_sky_changed)
+        self._sky_toggle.toggled.connect(self._on_sky_toggle_toggled)
         self._rotate_check.toggled.connect(self._on_sky_changed)
         self._speed_spin.valueChanged.connect(self._on_sky_changed)
         self._fade_check.toggled.connect(self._on_fade_toggled)
@@ -525,6 +538,33 @@ class SettingsPanel(QWidget):
         if self._updating:
             return
         self.settings_changed.emit()
+
+    def _on_sky_toggle_toggled(self, _checked: bool) -> None:
+        self._apply_sky_details_visible()
+        if self._updating:
+            return
+        self.settings_changed.emit()
+
+    def _apply_sky_details_visible(self) -> None:
+        if hasattr(self, "_sky_details"):
+            self._sky_details.setVisible(self._sky_toggle.isChecked())
+
+    # -- 供主窗口保存/恢复布局 ------------------------------------------
+
+    def sky_details_visible(self) -> bool:
+        toggle = getattr(self, "_sky_toggle", None)
+        return bool(toggle is not None and toggle.isChecked())
+
+    def set_sky_details_visible(self, visible: bool) -> None:
+        toggle = getattr(self, "_sky_toggle", None)
+        if toggle is None:
+            return
+        toggle.blockSignals(True)
+        try:
+            toggle.setChecked(bool(visible))
+        finally:
+            toggle.blockSignals(False)
+        self._apply_sky_details_visible()
 
     # ------------------------------------------------------------------
     # 数据流
@@ -679,6 +719,7 @@ class SettingsPanel(QWidget):
             self._kind_combo,
             self._face_size_combo,
             self._blend_combo,
+            self._sky_toggle,
             self._rotate_check,
             self._speed_spin,
             self._fade_check,

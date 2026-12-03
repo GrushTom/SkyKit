@@ -9,11 +9,19 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from PIL import Image
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QImage, QKeySequence, QPixmap
+from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QDesktopServices,
+    QFont,
+    QIcon,
+    QImage,
+    QKeySequence,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -26,7 +34,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
-    QPushButton,
     QScrollArea,
     QSizePolicy,
     QSlider,
@@ -35,6 +42,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from fluent_blue import Button, Card, PrimaryButton, Switch, ThemeManager
 
 from core.image_adjust import aspect_for_kind, ratio_matches
 from core.image_detector import DetectionResult, detect_image
@@ -63,7 +72,32 @@ from utils.image_utils import ImageError, human_size
 from utils.validation import sanitize_file_stem, sanitize_pack_name, validate_pack_name
 
 APP_TITLE = "MC 天空材质包工具"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
+
+#: 项目主页 / 反馈渠道
+PROJECT_URL = "https://github.com/GrushTom/mcSkyOverlayMaker"
+QQ_GROUP_URL = "https://qm.qq.com/q/P1frZn0QUg"
+BLOG_URL = "https://blog.grushtom.com/"
+BILIBILI_URL = "https://space.bilibili.com/306384186"
+
+
+def assets_dir() -> Path:
+    """返回资源目录（源码运行 / PyInstaller 打包后都可用）。"""
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        candidate = Path(bundled) / "assets"
+        if candidate.is_dir():
+            return candidate
+    return Path(__file__).resolve().parents[2] / "assets"
+
+
+def app_icon_path() -> Path:
+    return assets_dir() / "icons" / "app_icon.png"
+
+
+def app_icon() -> QIcon:
+    path = app_icon_path()
+    return QIcon(str(path)) if path.is_file() else QIcon()
 
 #: 预览背景选项（与 preview.js 的 BG_MODES 对应）
 PREVIEW_BACKGROUNDS: tuple[tuple[str, str], ...] = (
@@ -251,14 +285,17 @@ class MainWindow(QMainWindow):
         self._settings.output_dir = str(default_output_dir())
 
         self.setWindowTitle(f"{APP_TITLE} v{APP_VERSION}")
+        self.setWindowIcon(app_icon())
         self.setMinimumSize(QSize(1180, 760))
         self.resize(QSize(1500, 940))
         self.setAcceptDrops(True)
+        self._ui_store = QSettings("GrushTom", "MCSkyPackTool")
 
         self._build_ui()
         self._build_actions()
         self._connect_signals()
         self._apply_theme()
+        self._restore_ui_state()
         self._update_preview_options()
         self._refresh_export_state()
 
@@ -269,20 +306,26 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         central = QWidget(self)
         root = QVBoxLayout(central)
-        root.setContentsMargins(12, 12, 12, 8)
+        root.setContentsMargins(12, 10, 12, 8)
         root.setSpacing(10)
 
+        # 顶部信息栏：图标 + 标题 + 项目链接 + 关闭按钮（可在「视图」菜单重新显示）
+        self._banner = self._build_banner(central)
+        root.addWidget(self._banner)
+
         splitter = QSplitter(Qt.Orientation.Horizontal, central)
+        self._splitter = splitter
         splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(8)
 
         self._panel = SettingsPanel(self._settings, splitter)
         self._preview = PreviewWidget(splitter)
-        right = self._build_right_panel(splitter)
+        self._center_widget = self._build_center_panel(splitter)
+        self._right_widget = self._build_right_panel(splitter)
 
         splitter.addWidget(self._panel)
-        splitter.addWidget(self._build_center_panel(splitter))
-        splitter.addWidget(right)
+        splitter.addWidget(self._center_widget)
+        splitter.addWidget(self._right_widget)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setStretchFactor(2, 0)
@@ -305,6 +348,142 @@ class MainWindow(QMainWindow):
         status.addPermanentWidget(self._progress)
 
         self.setCentralWidget(central)
+
+    def _build_banner(self, parent: QWidget) -> QWidget:
+        banner = QFrame(parent)
+        banner.setObjectName("AppBanner")
+        layout = QHBoxLayout(banner)
+        layout.setContentsMargins(14, 10, 12, 10)
+        layout.setSpacing(12)
+
+        logo = QLabel()
+        logo.setObjectName("AppLogo")
+        pixmap = QPixmap(str(app_icon_path()))
+        if not pixmap.isNull():
+            logo.setPixmap(
+                pixmap.scaled(
+                    52,
+                    52,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        else:  # pragma: no cover - 图标缺失时的兜底
+            logo.setText("MC")
+        layout.addWidget(logo)
+
+        titles = QVBoxLayout()
+        titles.setContentsMargins(0, 0, 0, 0)
+        titles.setSpacing(2)
+        app_title = QLabel(APP_TITLE)
+        app_title.setObjectName("AppTitle")
+        subtitle = QLabel("Fluent Blue 界面 · 1.8.9 兼容 · CTS 六面导出 · 布局可自定义")
+        subtitle.setObjectName("AppSubtitle")
+        titles.addWidget(app_title)
+        titles.addWidget(subtitle)
+        layout.addLayout(titles, 1)
+
+        for text, url, tip, icon in (
+            ("GitHub", PROJECT_URL, "打开 GitHub 项目主页", "code"),
+            ("QQ 群", QQ_GROUP_URL, "加入 QQ 交流群", "message"),
+            ("博客", BLOG_URL, "打开作者博客", "globe"),
+            ("B站", BILIBILI_URL, "打开 B 站主页", "play"),
+        ):
+            link = Button(text, variant="ghost", size="small", icon=icon)
+            link.setToolTip(tip)
+            link.clicked.connect(
+                lambda _checked=False, target=url: self._open_url(target)
+            )
+            layout.addWidget(link)
+
+        self._banner_close_button = Button("×", variant="ghost", size="small")
+        self._banner_close_button.setToolTip("隐藏顶部信息栏（可在「视图」菜单重新打开）")
+        self._banner_close_button.clicked.connect(lambda: self._set_banner_visible(False))
+        layout.addWidget(self._banner_close_button)
+        return banner
+
+    def _open_url(self, url: str) -> None:
+        QDesktopServices.openUrl(QUrl(url))
+
+    # ------------------------------------------------------------------
+    # 布局自定义（显示/隐藏各区域）
+    # ------------------------------------------------------------------
+
+    def _set_banner_visible(self, visible: bool) -> None:
+        self._banner.setVisible(bool(visible))
+        if hasattr(self, "_act_banner"):
+            self._act_banner.blockSignals(True)
+            try:
+                self._act_banner.setChecked(bool(visible))
+            finally:
+                self._act_banner.blockSignals(False)
+
+    def _set_panel_visible(self, name: str, visible: bool) -> None:
+        widget = {
+            "left": self._panel,
+            "center": self._center_widget,
+            "right": self._right_widget,
+        }.get(name)
+        if widget is None:
+            return
+        widget.setVisible(bool(visible))
+        action = getattr(self, f"_act_panel_{name}", None)
+        if action is not None:
+            action.blockSignals(True)
+            try:
+                action.setChecked(bool(visible))
+            finally:
+                action.blockSignals(False)
+        if visible:
+            self._restore_splitter_sizes()
+
+    def _restore_splitter_sizes(self) -> None:
+        sizes = self._splitter.sizes()
+        if not any(sizes):
+            self._splitter.setSizes([400, 700, 420])
+
+    def _restore_ui_state(self) -> None:
+        store = self._ui_store
+        store.beginGroup("ui")
+        try:
+            banner_visible = store.value("banner_visible", True, type=bool)
+            left_visible = store.value("panel_left_visible", True, type=bool)
+            center_visible = store.value("panel_center_visible", True, type=bool)
+            right_visible = store.value("panel_right_visible", True, type=bool)
+            sky_visible = store.value("sky_details_visible", True, type=bool)
+            sizes = store.value("splitter_sizes", None)
+            geometry = store.value("window_geometry", None)
+        finally:
+            store.endGroup()
+
+        self._set_banner_visible(banner_visible)
+        self._set_panel_visible("left", left_visible)
+        self._set_panel_visible("center", center_visible)
+        self._set_panel_visible("right", right_visible)
+        self._panel.set_sky_details_visible(sky_visible)
+        if sizes is not None:
+            try:
+                restored = [int(value) for value in sizes]
+            except (TypeError, ValueError):
+                restored = []
+            if len(restored) == 3 and sum(restored) > 0:
+                self._splitter.setSizes(restored)
+        if geometry is not None:
+            self.restoreGeometry(geometry)
+
+    def _save_ui_state(self) -> None:
+        store = self._ui_store
+        store.beginGroup("ui")
+        try:
+            store.setValue("banner_visible", self._banner.isVisible())
+            store.setValue("panel_left_visible", self._panel.isVisible())
+            store.setValue("panel_center_visible", self._center_widget.isVisible())
+            store.setValue("panel_right_visible", self._right_widget.isVisible())
+            store.setValue("sky_details_visible", self._panel.sky_details_visible())
+            store.setValue("splitter_sizes", self._splitter.sizes())
+            store.setValue("window_geometry", self.saveGeometry())
+        finally:
+            store.endGroup()
 
     def _build_center_panel(self, parent: QWidget) -> QWidget:
         container = QWidget(parent)
@@ -345,47 +524,52 @@ class MainWindow(QMainWindow):
     def _build_preview_toolbar(self, parent: QWidget) -> QWidget:
         bar = QFrame(parent)
         bar.setObjectName("Toolbar")
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(10, 6, 10, 6)
-        layout.setSpacing(10)
+        outer = QVBoxLayout(bar)
+        outer.setContentsMargins(10, 6, 10, 6)
+        outer.setSpacing(6)
 
-        self._reset_view_button = QPushButton("重置视角")
-        self._reset_view_button.setObjectName("SmallButton")
-        layout.addWidget(self._reset_view_button)
+        # 第一行：视角与显示选项
+        row1 = QHBoxLayout()
+        row1.setSpacing(10)
+        self._reset_view_button = Button("重置视角", variant="outline", size="small")
+        row1.addWidget(self._reset_view_button)
 
-        self._auto_rotate_check = QCheckBox("自动旋转")
-        self._seams_check = QCheckBox("显示接缝")
-        self._labels_check = QCheckBox("方向标识")
-        self._labels_check.setChecked(True)
+        self._auto_rotate_check = Switch("自动旋转")
+        self._seams_check = Switch("显示接缝")
+        self._labels_check = Switch("方向标识", checked=True)
         for widget in (self._auto_rotate_check, self._seams_check, self._labels_check):
-            layout.addWidget(widget)
+            row1.addWidget(widget)
+        row1.addStretch(1)
+        outer.addLayout(row1)
 
-        layout.addSpacing(6)
-        layout.addWidget(QLabel("亮度"))
+        # 第二行：亮度 / 背景 / 天空旋转
+        row2 = QHBoxLayout()
+        row2.setSpacing(8)
+        row2.addWidget(QLabel("亮度"))
         self._brightness_slider = QSlider(Qt.Orientation.Horizontal)
         self._brightness_slider.setRange(20, 300)
         self._brightness_slider.setValue(100)
-        self._brightness_slider.setFixedWidth(120)
+        self._brightness_slider.setFixedWidth(110)
         self._brightness_slider.setToolTip("调整预览亮度（不改变导出的贴图）")
-        layout.addWidget(self._brightness_slider)
+        row2.addWidget(self._brightness_slider)
 
-        layout.addSpacing(6)
-        layout.addWidget(QLabel("背景"))
+        row2.addSpacing(6)
+        row2.addWidget(QLabel("背景"))
         self._background_combo = QComboBox()
         for value, label in PREVIEW_BACKGROUNDS:
             self._background_combo.addItem(label, value)
-        layout.addWidget(self._background_combo)
+        row2.addWidget(self._background_combo)
 
-        layout.addSpacing(6)
-        layout.addWidget(QLabel("天空旋转"))
+        row2.addSpacing(6)
+        row2.addWidget(QLabel("天空旋转"))
         self._sky_rotation_slider = QSlider(Qt.Orientation.Horizontal)
         self._sky_rotation_slider.setRange(0, 360)
         self._sky_rotation_slider.setValue(0)
-        self._sky_rotation_slider.setFixedWidth(130)
+        self._sky_rotation_slider.setFixedWidth(110)
         self._sky_rotation_slider.setToolTip("手动旋转整片天空，预览不同朝向")
-        layout.addWidget(self._sky_rotation_slider)
-
-        layout.addStretch(1)
+        row2.addWidget(self._sky_rotation_slider)
+        row2.addStretch(1)
+        outer.addLayout(row2)
         return bar
 
     def _build_right_panel(self, parent: QWidget) -> QWidget:
@@ -476,21 +660,19 @@ class MainWindow(QMainWindow):
         self._output_edit = QLineEdit(self._settings.output_dir)
         self._output_edit.setPlaceholderText("选择资源包输出目录")
         out_row.addWidget(self._output_edit, 1)
-        self._browse_button = QPushButton("浏览…")
-        self._browse_button.setObjectName("SmallButton")
+        self._browse_button = Button("浏览…", variant="outline", size="small")
         out_row.addWidget(self._browse_button)
         layout.addLayout(out_row)
 
-        self._export_zip_check = QCheckBox("打包为 ZIP（可直接放进 resourcepacks）")
+        self._export_zip_check = Switch("打包为 ZIP（可直接放进 resourcepacks）")
         self._export_zip_check.setChecked(True)
-        self._export_faces_check = QCheckBox("同时导出六面独立 PNG")
+        self._export_faces_check = Switch("同时导出六面独立 PNG（仅非 ZIP 模式）")
         self._export_faces_check.setChecked(True)
         layout.addWidget(self._export_zip_check)
         layout.addWidget(self._export_faces_check)
 
         cts_row = QHBoxLayout()
-        self._cts_faces_button = QPushButton("按 CTS 方位导出六面")
-        self._cts_faces_button.setObjectName("SmallButton")
+        self._cts_faces_button = Button("按 CTS 方位导出六面", variant="outline", size="small")
         self._cts_faces_button.setToolTip(
             "按 CubeTheSphere 的方位命名，把当前结果的六面图单独导出到输出目录：\n"
             "bottom / top / back / left / front / right\n"
@@ -511,12 +693,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._estimate_label)
 
         button_row = QHBoxLayout()
-        self._export_button = QPushButton("生成材质包")
-        self._export_button.setObjectName("PrimaryButton")
-        self._export_button.setMinimumHeight(40)
+        self._export_button = PrimaryButton("生成材质包", size="large")
         self._export_button.setEnabled(False)
-        self._open_output_button = QPushButton("打开输出目录")
-        self._open_output_button.setObjectName("SmallButton")
+        self._open_output_button = Button("打开输出目录", variant="outline", size="small")
         self._open_output_button.setEnabled(False)
         button_row.addWidget(self._export_button, 2)
         button_row.addWidget(self._open_output_button, 1)
@@ -534,16 +713,15 @@ class MainWindow(QMainWindow):
         return card
 
     @staticmethod
-    def _make_card(title: str, parent: QWidget | None = None) -> tuple[QFrame, QVBoxLayout]:
+    def _make_card(title: str, parent: QWidget | None = None) -> tuple[QWidget, QVBoxLayout]:
+        if title:
+            card = Card(parent, title=title)
+            return card, card.content_layout()
         card = QFrame(parent)
         card.setObjectName("Card")
         layout = QVBoxLayout(card)
         layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(8)
-        if title:
-            label = QLabel(title)
-            label.setObjectName("CardTitle")
-            layout.addWidget(label)
         return card, layout
 
     # ------------------------------------------------------------------
@@ -566,15 +744,93 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self._export_action)
 
         file_menu.addSeparator()
-        quit_action = QAction("退出", self)
-        quit_action.setShortcut(QKeySequence.StandardKey.Quit)
-        quit_action.triggered.connect(self.close)
-        file_menu.addAction(quit_action)
+        self._quit_action = QAction("退出", self)
+        self._quit_action.setShortcut(QKeySequence.StandardKey.Quit)
+        self._quit_action.triggered.connect(self.close)
+        file_menu.addAction(self._quit_action)
+
+        # ---- 视图：自由显示/隐藏各区域，布局可恢复 ----
+        view_menu = menu.addMenu("视图(&V)")
+
+        self._act_banner = QAction("顶部信息栏", self, checkable=True)
+        self._act_banner.setChecked(True)
+        self._act_banner.toggled.connect(self._set_banner_visible)
+        view_menu.addAction(self._act_banner)
+
+        view_menu.addSeparator()
+        self._act_panel_left = QAction("左侧设置面板", self, checkable=True)
+        self._act_panel_center = QAction("中间预览区", self, checkable=True)
+        self._act_panel_right = QAction("右侧结果面板", self, checkable=True)
+        for name, action in (
+            ("left", self._act_panel_left),
+            ("center", self._act_panel_center),
+            ("right", self._act_panel_right),
+        ):
+            action.setChecked(True)
+            action.toggled.connect(
+                lambda checked, panel=name: self._set_panel_visible(panel, checked)
+            )
+            view_menu.addAction(action)
+
+        view_menu.addSeparator()
+        self._act_sky_details = QAction("显示天空参数详情", self, checkable=True)
+        self._act_sky_details.setChecked(True)
+        self._act_sky_details.toggled.connect(self._panel.set_sky_details_visible)
+        view_menu.addAction(self._act_sky_details)
+
+        reset_action = QAction("恢复默认布局", self)
+        reset_action.triggered.connect(self._reset_layout)
+        view_menu.addAction(reset_action)
+
+        view_menu.addSeparator()
+        self._act_theme_dark = QAction("深色主题", self, checkable=True)
+        self._act_theme_dark.setChecked(True)
+        self._act_theme_dark.triggered.connect(lambda: self._switch_theme("dark"))
+        view_menu.addAction(self._act_theme_dark)
+        self._act_theme_light = QAction("浅色主题", self, checkable=True)
+        self._act_theme_light.triggered.connect(lambda: self._switch_theme("light"))
+        view_menu.addAction(self._act_theme_light)
 
         help_menu = menu.addMenu("帮助(&H)")
         about_action = QAction("关于", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
+        help_menu.addSeparator()
+        for text, url in (
+            ("GitHub 项目主页", PROJECT_URL),
+            ("QQ 交流群", QQ_GROUP_URL),
+            ("作者博客", BLOG_URL),
+            ("B 站主页", BILIBILI_URL),
+        ):
+            link_action = QAction(text, self)
+            link_action.triggered.connect(
+                lambda _checked=False, target=url: self._open_url(target)
+            )
+            help_menu.addAction(link_action)
+
+    def _switch_theme(self, theme: str) -> None:
+        ThemeManager.set_theme(theme)
+        if hasattr(self, "_act_theme_dark"):
+            self._act_theme_dark.setChecked(theme == "dark")
+            self._act_theme_light.setChecked(theme == "light")
+        self._status(f"已切换为{('深色' if theme == 'dark' else '浅色')}主题")
+
+    def _reset_layout(self) -> None:
+        for action, panel in (
+            (self._act_banner, None),
+            (self._act_panel_left, "left"),
+            (self._act_panel_center, "center"),
+            (self._act_panel_right, "right"),
+        ):
+            action.setChecked(True)
+            if panel is None:
+                self._set_banner_visible(True)
+            else:
+                self._set_panel_visible(panel, True)
+        self._act_sky_details.setChecked(True)
+        self._panel.set_sky_details_visible(True)
+        self._splitter.setSizes([400, 700, 420])
+        self._status("已恢复默认布局")
 
     # ------------------------------------------------------------------
     # 信号连接
@@ -619,7 +875,11 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def _apply_theme(self) -> None:
-        self.setStyleSheet(DARK_STYLE)
+        # 使用 Fluent Blue 设计系统提供统一主题（深色默认，可在「视图」菜单切换）
+        try:
+            ThemeManager.set_theme("dark")
+        except Exception:  # noqa: BLE001 - 主题失败时退回原生深色 QSS
+            self.setStyleSheet(DARK_STYLE)
         app = QApplication.instance()
         if app is not None:
             app.setStyle("Fusion")
@@ -1001,6 +1261,7 @@ class MainWindow(QMainWindow):
             f"单面分辨率：{settings.face_size}×{settings.face_size}\n"
             f"天空贴图尺寸：{plan.texture_text}\n"
             f"输出目录：{plan.pack_dir.parent}\n"
+            f"输出方式：{'仅生成 ZIP，不保留源文件' if plan.zip_only else '保留资源包文件夹'}\n"
             f"预计 ZIP 大小：约 {plan.estimated_zip_text}\n\n"
             f"确定开始生成吗？"
         )
@@ -1023,12 +1284,17 @@ class MainWindow(QMainWindow):
         self._log(build.summary_zh())
         for warning in build.warnings:
             self._log(f"警告：{warning}")
-        self._status(f"资源包已生成：{build.pack_dir}")
+        self._status(f"资源包已生成：{build.zip_path if build.zip_only else build.pack_dir}")
 
         box = QMessageBox(self)
         box.setWindowTitle("资源包生成成功")
         box.setIcon(QMessageBox.Icon.Information)
-        lines = [f"资源包目录：{build.pack_dir}"]
+        lines: list[str] = []
+        if build.zip_only:
+            lines.append(f"输出目录：{build.pack_dir}")
+            lines.append("已按设置只保留 ZIP，未在磁盘上保留资源包源文件。")
+        else:
+            lines.append(f"资源包目录：{build.pack_dir}")
         if build.zip_path is not None:
             lines.append(f"ZIP 文件：{build.zip_path}（{build.zip_size_text}）")
         lines.append(f"pack_format：{build.pack_format}，单面 {build.face_size}px")
@@ -1044,7 +1310,7 @@ class MainWindow(QMainWindow):
         box.addButton("关闭", QMessageBox.ButtonRole.AcceptRole)
         box.exec()
         if box.clickedButton() is open_button:
-            self._open_path(build.pack_dir.parent)
+            self._open_path(build.pack_dir if build.zip_only else build.pack_dir.parent)
         self._open_output_button.setEnabled(True)
         self._refresh_estimate()
 
@@ -1145,6 +1411,7 @@ class MainWindow(QMainWindow):
             return
         self._estimate_label.setText(
             f"预计输出：{plan.texture_text} 贴图，ZIP 约 {plan.estimated_zip_text}\n"
+            f"输出方式：{'仅保留 ZIP（不保留源文件）' if plan.zip_only else '保留资源包文件夹'}\n"
             f"输出到：{plan.pack_dir.parent}"
         )
 
@@ -1211,7 +1478,11 @@ class MainWindow(QMainWindow):
             "支持 360° 全景图、立方体贴图、普通 3×2 图片，自动处理六面朝向与接缝。<br>"
             "支持 OptiFine 现代布局与 Minecraft 1.8.9 旧版 mcpatcher 布局。<br>"
             "导入后可在「图片调整」页以原尺寸查看、按比例框选或一键缩放。<br><br>"
-            "技术栈：PySide6 / Pillow / NumPy / three.js。",
+            "技术栈：PySide6 / Fluent Blue / Pillow / NumPy / three.js。<br><br>"
+            f"GitHub：<a href=\"{PROJECT_URL}\">{PROJECT_URL}</a><br>"
+            f"QQ 群：<a href=\"{QQ_GROUP_URL}\">{QQ_GROUP_URL}</a><br>"
+            f"博客：<a href=\"{BLOG_URL}\">{BLOG_URL}</a><br>"
+            f"B 站：<a href=\"{BILIBILI_URL}\">{BILIBILI_URL}</a>",
         )
 
     # ------------------------------------------------------------------
@@ -1241,6 +1512,10 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802
+        try:
+            self._save_ui_state()
+        except Exception:  # noqa: BLE001 - 保存失败不影响关闭
+            pass
         if self._busy and self._worker is not None and self._worker.isRunning():
             answer = QMessageBox.question(
                 self,
@@ -1383,6 +1658,11 @@ def run(argv: list[str] | None = None) -> int:
     app.setApplicationName("MCSkyPackTool")
     app.setApplicationDisplayName(APP_TITLE)
     app.setApplicationVersion(APP_VERSION)
+    app.setWindowIcon(app_icon())
+    try:
+        ThemeManager.set_theme("dark")
+    except Exception:  # noqa: BLE001 - 主题初始化失败不阻断启动
+        pass
     window = MainWindow()
     window.show()
     return app.exec()

@@ -47,12 +47,19 @@ def main(argv: list[str] | None = None) -> int:
 
     from PySide6.QtWidgets import QApplication
 
-    from ui.main_window import APP_TITLE, MainWindow
+    from fluent_blue import ThemeManager
+
+    from ui.main_window import APP_TITLE, APP_VERSION, MainWindow, app_icon
 
     app = QApplication(qt_args)
     app.setApplicationName("MCSkyPackTool")
     app.setApplicationDisplayName(APP_TITLE)
-    app.setApplicationVersion("1.0.0")
+    app.setApplicationVersion(APP_VERSION)
+    app.setWindowIcon(app_icon())
+    try:
+        ThemeManager.set_theme("dark")
+    except Exception:  # noqa: BLE001 - 主题初始化失败不阻断启动
+        pass
 
     window = MainWindow()
     window.show()

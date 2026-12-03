@@ -59,10 +59,12 @@ def test_plan_pack_does_not_create_files(tmp_output) -> None:
 
 def test_build_pack_creates_expected_structure(tmp_output) -> None:
     faces = helpers.make_gradient_faces(size=256)
-    settings = make_settings(tmp_output)
+    # 不勾选 ZIP 时保留磁盘上的资源包目录
+    settings = make_settings(tmp_output, export_zip=False)
     result = build_pack(faces, settings)
 
     pack_dir = result.pack_dir
+    assert result.zip_only is False
     assert pack_dir.is_dir()
     assert (pack_dir / PACK_MCMETA_NAME).is_file()
     assert (pack_dir / SKY_DIR / SKY_TEXTURE_NAME).is_file()
@@ -77,7 +79,7 @@ def test_build_pack_creates_expected_structure(tmp_output) -> None:
 
 
 def test_pack_mcmeta_content(tmp_output) -> None:
-    settings = make_settings(tmp_output)
+    settings = make_settings(tmp_output, export_zip=False)
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
     meta = json.loads((result.pack_dir / PACK_MCMETA_NAME).read_text(encoding="utf-8"))
     assert meta["pack"]["pack_format"] == pack_format_for("1.20.4") == 22
@@ -85,7 +87,7 @@ def test_pack_mcmeta_content(tmp_output) -> None:
 
 
 def test_sky_properties_content(tmp_output) -> None:
-    settings = make_settings(tmp_output)
+    settings = make_settings(tmp_output, export_zip=False)
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
     text = (result.pack_dir / SKY_DIR / SKY_PROPERTIES_NAME).read_text(encoding="utf-8")
     assert "source=" in text
@@ -117,10 +119,15 @@ def test_zip_entries_and_extraction(tmp_output, tmp_path) -> None:
 
 
 def test_export_faces_disabled(tmp_output) -> None:
-    settings = make_settings(tmp_output, export_faces=False)
+    settings = make_settings(tmp_output, export_faces=False, export_zip=False)
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
     assert not (result.pack_dir / "cubemap").exists()
-    with zipfile.ZipFile(result.zip_path) as archive:
+
+    zip_result = build_pack(
+        helpers.make_gradient_faces(size=256),
+        make_settings(tmp_output, export_faces=False),
+    )
+    with zipfile.ZipFile(zip_result.zip_path) as archive:
         assert not any(name.startswith("cubemap/") for name in archive.namelist())
 
 
@@ -129,11 +136,13 @@ def test_export_zip_disabled(tmp_output) -> None:
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
     assert result.zip_path is None
     assert result.zip_size == 0
+    assert result.zip_only is False
+    assert result.pack_dir.is_dir()
     assert not (tmp_output / "MySkyPack.zip").exists()
 
 
 def test_validate_pack_structure_detects_problems(tmp_output) -> None:
-    settings = make_settings(tmp_output)
+    settings = make_settings(tmp_output, export_zip=False)
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
     assert validate_pack_structure(result.pack_dir, settings) == []
 
@@ -162,10 +171,10 @@ def test_build_pack_rejects_invalid_pack_name(tmp_output) -> None:
 
 
 def test_chinese_pack_name_kept_in_path(tmp_output) -> None:
-    settings = make_settings(tmp_output, pack_name="我的天空")
+    settings = make_settings(tmp_output, pack_name="我的天空", export_zip=False)
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
     assert result.pack_dir.name == "我的天空"
-    assert (tmp_output / "我的天空.zip").is_file()
+    assert (result.pack_dir / PACK_MCMETA_NAME).is_file()
 
 
 def test_create_zip_requires_directory(tmp_output) -> None:
@@ -174,7 +183,7 @@ def test_create_zip_requires_directory(tmp_output) -> None:
 
 
 def test_build_pack_writes_readme(tmp_output) -> None:
-    settings = make_settings(tmp_output)
+    settings = make_settings(tmp_output, export_zip=False)
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
     readme = (result.pack_dir / "README.txt").read_text(encoding="utf-8")
     assert "OptiFine" in readme or "资源包" in readme
@@ -219,7 +228,7 @@ def test_pack_layout_for_versions() -> None:
 
 
 def test_1_8_9_pack_uses_mcpatcher_layout(tmp_output) -> None:
-    settings = make_legacy_settings(tmp_output)
+    settings = dataclasses.replace(make_legacy_settings(tmp_output), export_zip=False)
     assert settings.pack_format == 1
 
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
@@ -241,11 +250,16 @@ def test_1_8_9_pack_uses_mcpatcher_layout(tmp_output) -> None:
     meta = json.loads((pack_dir / PACK_MCMETA_NAME).read_text(encoding="utf-8"))
     assert meta["pack"]["pack_format"] == 1
 
-    with zipfile.ZipFile(result.zip_path) as archive:
-        names = set(archive.namelist())
-    assert LEGACY_SKY_LAYOUT.texture_relpath in names
-    assert LEGACY_SKY_LAYOUT.properties_relpath in names
-    assert MODERN_SKY_LAYOUT.texture_relpath not in names
+    # 1.8.9 的 ZIP 包内同样是 mcpatcher 布局
+    zip_settings = dataclasses.replace(make_legacy_settings(tmp_output), pack_name="MySkyPack189Zip")
+    zip_result = build_pack(helpers.make_gradient_faces(size=256), zip_settings)
+    assert zip_result.zip_only is True
+    with zipfile.ZipFile(zip_result.zip_path) as archive:
+        zip_names = set(archive.namelist())
+    assert LEGACY_SKY_LAYOUT.texture_relpath in zip_names
+    assert LEGACY_SKY_LAYOUT.properties_relpath in zip_names
+    assert MODERN_SKY_LAYOUT.texture_relpath not in zip_names
+    assert not (tmp_output / "MySkyPack189Zip").exists()
 
     assert validate_pack_structure(pack_dir, settings) == []
     readme = (pack_dir / "README.txt").read_text(encoding="utf-8")
@@ -254,7 +268,7 @@ def test_1_8_9_pack_uses_mcpatcher_layout(tmp_output) -> None:
 
 
 def test_modern_pack_keeps_optifine_layout(tmp_output) -> None:
-    settings = make_settings(tmp_output)
+    settings = make_settings(tmp_output, export_zip=False)
     result = build_pack(helpers.make_gradient_faces(size=256), settings)
     assert (result.pack_dir / MODERN_SKY_LAYOUT.sky_dir / "sky0.png").is_file()
     assert not (result.pack_dir / LEGACY_SKY_LAYOUT.sky_dir).exists()

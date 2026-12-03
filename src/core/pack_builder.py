@@ -74,6 +74,8 @@ class PackPlan:
     estimated_zip_size: int
     entries: tuple[str, ...]
     layout: PackLayout = MODERN_SKY_LAYOUT
+    #: 勾选「打包为 ZIP」时只保留 ZIP，生成过程中的临时目录会被清理
+    zip_only: bool = False
 
     @property
     def estimated_zip_text(self) -> str:
@@ -100,6 +102,8 @@ class BuildResult:
     zip_size: int = 0
     warnings: tuple[str, ...] = ()
     layout_label: str = ""
+    #: True 表示只输出了 ZIP（源文件与中间目录已删除）
+    zip_only: bool = False
 
     @property
     def file_count(self) -> int:
@@ -110,9 +114,11 @@ class BuildResult:
         return human_size(self.zip_size) if self.zip_size else "未生成 ZIP"
 
     def summary_zh(self) -> str:
-        lines = [f"资源包目录：{self.pack_dir}"]
+        lines = [f"输出目录：{self.pack_dir}"]
         if self.zip_path is not None:
             lines.append(f"ZIP 文件：{self.zip_path}（{self.zip_size_text}）")
+            if self.zip_only:
+                lines.append("输出方式：只保留 ZIP（未在磁盘上保留源文件）")
         lines.append(f"pack_format：{self.pack_format}，单面 {self.face_size}px")
         if self.layout_label:
             lines.append(f"目录布局：{self.layout_label}")
@@ -202,6 +208,7 @@ def plan_pack(faces: dict[str, Image.Image], settings: PackSettings) -> PackPlan
         estimated_zip_size=estimated,
         entries=tuple(entries),
         layout=layout,
+        zip_only=bool(settings.export_zip),
     )
 
 
@@ -236,20 +243,29 @@ def build_pack(
             progress(max(0, min(100, value)), message)
 
     report(2, "正在准备输出目录…")
-    pack_dir = plan.pack_dir
-    if pack_dir.exists():
-        shutil.rmtree(pack_dir)
-    pack_dir.mkdir(parents=True, exist_ok=True)
-    pack_dir.parent.mkdir(parents=True, exist_ok=True)
+    output_base = plan.pack_dir.parent
+    output_base.mkdir(parents=True, exist_ok=True)
+    # 勾选「打包为 ZIP」时，源文件只作为临时产物，打完 ZIP 后清理掉，只留下 ZIP
+    zip_only = bool(settings.export_zip)
+    if zip_only and plan.pack_dir.exists():
+        # 旧版本可能留下了同名资源包目录；ZIP 模式下不再保留源文件目录
+        shutil.rmtree(plan.pack_dir, ignore_errors=True)
+    if zip_only:
+        build_dir = output_base / f".{plan.pack_dir.name}_building"
+    else:
+        build_dir = plan.pack_dir
+    if build_dir.exists():
+        shutil.rmtree(build_dir)
+    build_dir.mkdir(parents=True, exist_ok=True)
 
     layout = plan.layout
-    sky_dir = pack_dir / layout.sky_dir
+    sky_dir = build_dir / layout.sky_dir
     sky_dir.mkdir(parents=True, exist_ok=True)
 
     report(10, "正在写入 pack.mcmeta…")
     mcmeta = build_pack_mcmeta(settings)
-    _write_json(pack_dir / PACK_MCMETA_NAME, mcmeta)
-    (pack_dir / "README.txt").write_text(
+    _write_json(build_dir / PACK_MCMETA_NAME, mcmeta)
+    (build_dir / "README.txt").write_text(
         _readme_text(settings, layout), encoding="utf-8"
     )
 
@@ -266,13 +282,13 @@ def build_pack(
 
     if settings.export_faces:
         report(70, "正在导出六面 PNG…")
-        faces_dir = pack_dir / "cubemap"
+        faces_dir = build_dir / "cubemap"
         faces_dir.mkdir(parents=True, exist_ok=True)
         for face in FACE_ORDER:
             save_png(ensure_rgb(faces[face]), faces_dir / f"{face}.png")
 
-    files = tuple(sorted(path for path in pack_dir.rglob("*") if path.is_file()))
-    problems = validate_pack_structure(pack_dir, settings)
+    files = tuple(sorted(path for path in build_dir.rglob("*") if path.is_file()))
+    problems = validate_pack_structure(build_dir, settings)
     warnings = tuple(problems)
 
     zip_path: Path | None = None
@@ -280,12 +296,18 @@ def build_pack(
     if settings.export_zip:
         report(85, "正在打包 ZIP…")
         zip_path = plan.zip_path
-        zip_size = create_zip(pack_dir, zip_path)
-        report(95, "ZIP 打包完成…")
+        try:
+            zip_size = create_zip(build_dir, zip_path)
+        finally:
+            if zip_only:
+                shutil.rmtree(build_dir, ignore_errors=True)
+        if zip_only:
+            files = ()
+            report(95, "已清理源文件，仅保留 ZIP…")
 
     report(100, "资源包生成完成")
     return BuildResult(
-        pack_dir=pack_dir,
+        pack_dir=output_base if zip_only else build_dir,
         zip_path=zip_path,
         pack_format=int(settings.pack_format),
         face_size=settings.face_size,
@@ -293,6 +315,7 @@ def build_pack(
         zip_size=zip_size,
         warnings=warnings,
         layout_label=layout.label_zh,
+        zip_only=zip_only,
     )
 
 

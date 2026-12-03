@@ -19,13 +19,17 @@
 - **接缝检查**：显示面与面之间的接缝、方向标识，方便确认转换结果没有错位。
 - **资源包生成**：自动生成 `pack.mcmeta`、`sky0.png`（3×2 六面总图）与 `sky0.properties`，按目标 Minecraft 版本写入对应的 `pack_format`。
 - **多格式导出**：资源包 ZIP、天空总图 PNG、六面单独 PNG（bottom / top / east / south / west / north）、配置文件；另外提供「按 CTS 方位导出六面」，直接得到与 CubeTheSphere 命名一致的 `原名_bottom.png` … `原名_right.png`。
-- **深色界面**：左侧导入与参数、中间 3D 预览、右侧转换结果与导出设置，操作路径集中在一屏内。
+- **ZIP 优先导出**：勾选「打包为 ZIP」时只保留最终 ZIP，构建完成后自动清理源文件与临时目录；取消勾选才保留资源包文件夹（适合需要直接改配置的场合）。
+- **Fluent Blue 界面**：基于 [fluent-blue](https://pypi.org/project/fluent-blue/) 设计系统重构界面（卡片、开关、按钮、Fluent 图标），默认深色主题，可在「视图」菜单切换浅色主题。
+- **可自定义布局**：顶部信息栏、左侧设置面板、中间预览区、右侧结果面板、天空参数详情都可在「视图(&V)」菜单中单独显示/隐藏；中间与右侧的宽度可直接拖拽分隔条调整，支持「恢复默认布局」，并在退出时记住布局，下次启动自动恢复。
+- **主界面信息栏**：顶部显示程序图标与名称，以及 GitHub 项目主页、QQ 群、博客、B 站链接（点击直接打开）；右上角 `×` 可隐藏信息栏，隐藏后布局自动重排。
+- **天空参数可折叠**：「天空参数（OptiFine）」卡片顶部有「显示天空参数」开关，关闭后只隐藏详细参数、不影响已填写的值。
 
 ## 截图
 
 ![MCSkyPackTool 主界面](docs/screenshot.png)
 
-> 说明：上图是在无 GPU 的自动化环境中截取的，中间的 3D 预览区因 QtWebEngine 无法使用 WebGL 而显示为空白；正常桌面环境下会实时渲染转换后的立方体天空。左侧为导入与参数区，右侧为转换结果、接缝检查与导出设置。
+> 说明：上图是在无 GPU 的自动化环境中截取的，中间的 3D 预览区因 QtWebEngine 无法使用 WebGL 而显示为空白；正常桌面环境下会实时渲染转换后的立方体天空。顶部为可关闭的信息栏（图标 + 项目链接），左侧为导入与参数区，右侧为转换结果、接缝检查与导出设置。
 
 ## 环境要求
 
@@ -34,6 +38,7 @@
 | 操作系统 | Windows 10 / 11 64 位（主要目标平台；源码本身不绑定 Windows） |
 | Python | 3.11 及以上（当前开发环境为 3.12.10） |
 | GUI 依赖 | PySide6（自带 Qt WebEngine，是 3D 预览的前提，安装体积较大属正常） |
+| 界面设计系统 | fluent-blue（Fluent 风格组件、主题与图标，pip 包名 `fluent-blue`） |
 | 图片处理 | Pillow、NumPy |
 | 显卡 | 支持 WebGL 的显卡与较新的驱动（QtWebEngine 渲染 3D 预览需要） |
 | 磁盘 | 建议预留约 1 GB（虚拟环境 + PySide6 / QtWebEngine） |
@@ -54,6 +59,8 @@ pip install -r requirements.txt
 - 也可以直接使用已有的 `.venv`，无需重复创建。
 - 如果需要跑测试或打包 EXE，请改装开发依赖：`pip install -r requirements-dev.txt`（它已包含运行依赖）。
 - 安装 PySide6 时 `PySide6-Essentials` / `PySide6-Addons`（含 QtWebEngine）会一起装好，无需单独安装。
+- 界面组件来自 **fluent-blue**：`requirements.txt` 已包含 `fluent-blue[pyside6]`；如果手工安装，请执行
+  `pip install "fluent-blue[pyside6]"`（该包会根据环境自动使用已安装的 PySide6）。
 
 ## 运行
 
@@ -74,9 +81,10 @@ python src/main.py
 4. **选择输出参数**：设置单面分辨率（256 / 512 / 1024 / 2048）与天空参数（旋转、混合、淡入淡出等，保持默认也能生成可用材质包）。
 5. **制作图片**：生成 Minecraft 布局的 `sky0.png`（3 列 × 2 行六面总图）。
 6. **3D 预览 / 接缝检查**：用鼠标拖动视角、滚轮缩放，检查接缝与方向标识是否符合预期。
-7. **生成材质包**：填写资源包名称与目标 Minecraft 版本（含 1.8.9），确认分辨率、输出大小等信息后点击生成。
+7. **生成材质包**：填写资源包名称与目标 Minecraft 版本（含 1.8.9），确认分辨率、输出方式、输出大小等信息后点击生成。勾选「打包为 ZIP」时只保留 ZIP，不保留源文件；取消勾选才保留资源包文件夹。
 8. **导出**：得到资源包 ZIP；也可以单独导出天空总图、六面图或配置文件。若需要与 CubeTheSphere 一样的六面图，点「按 CTS 方位导出六面」即可得到 `原文件名_bottom.png`、`原文件名_top.png`、`原文件名_back.png`、`原文件名_left.png`、`原文件名_front.png`、`原文件名_right.png`。
 9. **安装到游戏**：把 ZIP 放进 `.minecraft/resourcepacks`，在游戏内启用（详见下文「资源包安装」）。
+10. **调整界面**：通过「视图(&V)」菜单可开关顶部信息栏与左/中/右三个面板、切换浅色/深色主题、恢复默认布局；布局会自动保存，下次启动保持不变。
 
 ## 图片类型说明
 
@@ -185,6 +193,8 @@ Minecraft 使用右手坐标系：**+X 向东、+Z 向南、+Y 向上**。OptiFi
 
 ## 天空参数（sky0.properties）
 
+「天空参数（OptiFine）」卡片顶部有一个「显示天空参数」开关：关闭后只隐藏下方详细参数（混合模式、旋转、淡入淡出时间等），已填写的值仍会写入导出的 `sky0.properties`，再次打开即可继续编辑。
+
 程序会自动写入 `sky0.properties`，默认值保证「不改任何参数」也能生成可用的自定义天空。字段含义如下（具体取值范围与单位以 OptiFine 官方文档/实际版本为准）：
 
 | 字段 | 含义 |
@@ -269,8 +279,8 @@ mcSkyPack/
 ├─ src/
 │  ├─ main.py                    # 程序入口（处理 sys.path 后启动主窗口）
 │  ├─ ui/
-│  │  ├─ main_window.py          # 主窗口：拖拽、三栏布局、流程编排
-│  │  ├─ settings_panel.py       # 左侧参数面板（类型、分辨率、天空参数）
+│  │  ├─ main_window.py          # 主窗口：拖拽、可自定义布局、信息栏、流程编排
+│  │  ├─ settings_panel.py       # 左侧参数面板（Fluent 组件、天空参数开关）
 │  │  ├─ image_editor.py         # 「图片调整」页：原尺寸查看 + 比例框选/一键缩放
 │  │  └─ preview_widget.py       # Qt WebEngine 3D 预览与控制
 │  ├─ core/
@@ -293,7 +303,7 @@ mcSkyPack/
 │  │  ├─ preview.js              # three.js 场景与交互
 │  │  ├─ preview.css             # 预览样式
 │  │  └─ three.min.js            # 随包附带的 three.js
-│  └─ icons/                     # 应用图标（可选，目录可能为空或暂不存在）
+│  └─ icons/                     # 应用图标（app_icon.png 同时用作窗口/任务栏与 EXE 图标）
 ├─ mcsky.spec                    # PyInstaller 打包配置（onedir）
 ├─ build_exe.ps1                 # Windows 一键打包脚本
 ├─ pyproject.toml                # 项目元数据与 pytest 配置
@@ -334,6 +344,7 @@ powershell -ExecutionPolicy Bypass -File build_exe.ps1
 - 采用 **onedir**（目录模式）而非 onefile：QtWebEngine 附属文件很多，onefile 每次启动都要解压到临时目录，首启明显更慢，且不便于排查资源缺失问题；目录模式启动快、结构直观。
 - 打包体积较大（QtWebEngine 本身就有数百 MB）属正常现象；首次启动通常也会比后续启动慢一些。
 - 未安装 PyInstaller 时无法真正打包，脚本会直接给出安装命令并退出。
+- `mcsky.spec` 会把 **fluent-blue 的主题 token 与 SVG 图标数据**一并打包（`collect_data_files`），并把 `assets/icons/app_icon.png` 作为 EXE 图标；如果替换图标，直接覆盖该 png 即可（PyInstaller 会自动转换成 .ico）。
 
 ## 常见问题
 

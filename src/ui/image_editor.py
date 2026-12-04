@@ -1,13 +1,20 @@
-"""图片原尺寸查看、宽高比框选与一键缩放。
+"""图片原尺寸查看、宽高比框选与一键缩放（shadcn/ui 风格设计系统）。
 
 界面部分只负责交互；真正的裁剪 / 缩放算法在 :mod:`core.image_adjust` 中（可单独测试）。
+
+视觉规范：
+* 页面不调用 ``setStyleSheet``，文字用动态属性 ``role``（section / muted / caption /
+  danger）着色；
+* ``AspectCropView`` 的遮罩、选框边框、三分参考线与四角手柄全部从
+  ``ThemeManager`` 取 token（overlay / ring / foreground），画布底色用
+  ``drawBackground`` 以 background token 绘制（全局 QSS 未覆盖 QGraphicsView 背景）。
 """
 
 from __future__ import annotations
 
 from PIL import Image
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsPixmapItem,
@@ -15,7 +22,6 @@ from PySide6.QtWidgets import (
     QGraphicsView,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -33,6 +39,8 @@ from core.image_adjust import (
     target_size_for,
 )
 from models.settings import ImageKind
+from ui.components import Button, PrimaryButton
+from ui.theme import ThemeManager
 from utils.image_utils import ImageError, ensure_rgb
 
 #: 选择框四角手柄的屏幕尺寸（像素）
@@ -42,6 +50,8 @@ MIN_BOX_SIDE = 8
 #: 允许的缩放范围
 ZOOM_MIN = 0.05
 ZOOM_MAX = 12.0
+#: 单击一次放大/缩小的倍率（Ctrl+滚轮按档位也是这个基数）
+ZOOM_STEP = 1.2
 
 _EDGE_CURSORS = {
     "tl": Qt.CursorShape.SizeFDiagCursor,
@@ -49,6 +59,33 @@ _EDGE_CURSORS = {
     "tr": Qt.CursorShape.SizeBDiagCursor,
     "bl": Qt.CursorShape.SizeBDiagCursor,
 }
+
+
+def _theme_color(name: str) -> QColor:
+    """把主题 token 解析为 QColor（兼容 ``rgba(...)`` 形式的半透明色）。
+
+    ``ThemeManager.color()`` 返回的是 CSS 字符串，而 ``QColor("rgba(...)")``
+    在 Qt 中无效；半透明 token（如 overlay）必须在这里手工拆分。
+    """
+    value = ThemeManager.instance().color(name).strip()
+    if value.startswith("rgba(") or value.startswith("rgb("):
+        body = value[value.index("(") + 1 : value.rindex(")")]
+        parts = [part.strip() for part in body.split(",")]
+        try:
+            red, green, blue = int(parts[0]), int(parts[1]), int(parts[2])
+            alpha = int(round(float(parts[3]) * 255)) if len(parts) > 3 else 255
+        except (ValueError, IndexError):
+            return QColor()
+        return QColor(red, green, blue, max(0, min(255, alpha)))
+    return QColor(value)
+
+
+def _repolish(widget: QWidget) -> None:
+    """动态属性变化后重新应用样式（无 QSS 时也不报错）。"""
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+    widget.update()
 
 
 def pil_to_pixmap(image: Image.Image) -> QPixmap:
@@ -98,10 +135,11 @@ class AspectCropView(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setBackgroundBrush(QBrush(QColor("#10131a")))
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        # 主题切换后画布底色 / 遮罩颜色需要重绘
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
 
     # ------------------------------------------------------------------
     # 数据
@@ -200,6 +238,12 @@ class AspectCropView(QGraphicsView):
         self.scale(scale, scale)
         self._emit_zoom()
 
+    def zoom_in(self) -> None:
+        self._zoom_by(ZOOM_STEP)
+
+    def zoom_out(self) -> None:
+        self._zoom_by(1.0 / ZOOM_STEP)
+
     def _zoom_by(self, factor: float) -> None:
         self.set_zoom(self.transform().m11() * factor)
 
@@ -210,6 +254,14 @@ class AspectCropView(QGraphicsView):
     # 绘制
     # ------------------------------------------------------------------
 
+    def _on_theme_changed(self, _mode: str) -> None:
+        self.viewport().update()
+
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
+        """用主题 background token 绘制画布底色。"""
+        painter.fillRect(rect, _theme_color("background"))
+        super().drawBackground(painter, rect)
+
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:  # noqa: N802
         super().drawForeground(painter, rect)
         if self._box.isEmpty() or self._image_size == (0, 0):
@@ -218,7 +270,7 @@ class AspectCropView(QGraphicsView):
         scale = max(float(self.transform().m11()), 1e-6)
         painter.save()
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 135))
+        painter.setBrush(_theme_color("overlay"))
         for region in (
             QRectF(
                 scene_rect.left(),
@@ -248,15 +300,17 @@ class AspectCropView(QGraphicsView):
             if region.width() > 0 and region.height() > 0:
                 painter.drawRect(region)
 
-        # 选框边框
-        pen = QPen(QColor("#4c8dff"))
+        # 选框边框（主题 ring）
+        pen = QPen(_theme_color("ring"))
         pen.setWidthF(max(1.0, 2.0 / scale))
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(self._box)
 
-        # 三分参考线
-        pen = QPen(QColor(255, 255, 255, 80))
+        # 三分参考线（foreground + 半透明）
+        guide = _theme_color("foreground")
+        guide.setAlpha(80)
+        pen = QPen(guide)
         pen.setWidthF(max(1.0, 1.0 / scale))
         pen.setStyle(Qt.PenStyle.DashLine)
         painter.setPen(pen)
@@ -266,10 +320,10 @@ class AspectCropView(QGraphicsView):
             y = self._box.top() + self._box.height() * fraction
             painter.drawLine(QPointF(self._box.left(), y), QPointF(self._box.right(), y))
 
-        # 四角手柄
+        # 四角手柄（主题 foreground）
         handle = HANDLE_SIZE / scale
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#dfe8ff"))
+        painter.setBrush(_theme_color("foreground"))
         for point in self._corner_points().values():
             painter.drawRect(
                 QRectF(point.x() - handle / 2.0, point.y() - handle / 2.0, handle, handle)
@@ -435,27 +489,28 @@ class ImageEditorWidget(QWidget):
     # ------------------------------------------------------------------
 
     def _build_ui(self) -> None:
+        theme = ThemeManager.instance()
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(8)
+        root.setSpacing(theme.spacing(2))
 
         header = QHBoxLayout()
         title = QLabel("图片调整")
-        title.setObjectName("SectionTitle")
+        title.setProperty("role", "section")
         self._zoom_label = QLabel("缩放：—")
-        self._zoom_label.setObjectName("HintLabel")
+        self._zoom_label.setProperty("role", "caption")
         header.addWidget(title)
         header.addStretch(1)
         header.addWidget(self._zoom_label)
         root.addLayout(header)
 
         self._image_info = QLabel("尚未导入图片")
-        self._image_info.setObjectName("InfoLabel")
+        self._image_info.setProperty("role", "muted")
         self._image_info.setWordWrap(True)
         root.addWidget(self._image_info)
 
         self._target_info = QLabel("")
-        self._target_info.setObjectName("HintLabel")
+        self._target_info.setProperty("role", "caption")
         self._target_info.setWordWrap(True)
         root.addWidget(self._target_info)
 
@@ -468,22 +523,20 @@ class ImageEditorWidget(QWidget):
         root.addWidget(self._view, 1)
 
         self._selection_label = QLabel("")
-        self._selection_label.setObjectName("HintLabel")
+        self._selection_label.setProperty("role", "caption")
         self._selection_label.setWordWrap(True)
         root.addWidget(self._selection_label)
 
         actions = QHBoxLayout()
-        actions.setSpacing(8)
-        self._apply_button = QPushButton("应用调整")
-        self._apply_button.setObjectName("PrimaryButton")
-        self._apply_button.setMinimumHeight(40)
-        self._apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        actions.setSpacing(theme.spacing(2))
+        self._apply_button = PrimaryButton("应用调整", full_width=False)
+        self._apply_button.setObjectName("applyButton")
         self._apply_button.setEnabled(False)
         self._apply_button.setToolTip("把当前选框裁剪并缩放到目标尺寸，然后作为转换输入")
-        self._revert_button = QPushButton("恢复原图")
-        self._revert_button.setObjectName("SmallButton")
-        self._back_button = QPushButton("返回 3D 预览")
-        self._back_button.setObjectName("SmallButton")
+        self._revert_button = Button("恢复原图", variant="outline")
+        self._revert_button.setObjectName("revertButton")
+        self._back_button = Button("返回 3D 预览", variant="ghost")
+        self._back_button.setObjectName("backButton")
         actions.addWidget(self._apply_button)
         actions.addWidget(self._revert_button)
         actions.addWidget(self._back_button)
@@ -491,7 +544,7 @@ class ImageEditorWidget(QWidget):
         root.addLayout(actions)
 
         self._hint_label = QLabel("")
-        self._hint_label.setObjectName("HintLabel")
+        self._hint_label.setProperty("role", "caption")
         self._hint_label.setWordWrap(True)
         root.addWidget(self._hint_label)
 
@@ -500,16 +553,25 @@ class ImageEditorWidget(QWidget):
         self._back_button.clicked.connect(self.back_requested.emit)
 
     def _build_toolbar(self) -> QWidget:
+        theme = ThemeManager.instance()
         bar = QFrame(self)
         bar.setObjectName("Toolbar")
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(10, 6, 10, 6)
-        layout.setSpacing(8)
+        layout.setContentsMargins(
+            theme.spacing(3), theme.spacing(2), theme.spacing(3), theme.spacing(2)
+        )
+        layout.setSpacing(theme.spacing(2))
 
-        def add_button(text: str, slot, tooltip: str = "") -> QPushButton:
-            button = QPushButton(text)
-            button.setObjectName("SmallButton")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
+        def add_button(
+            text: str,
+            slot,
+            tooltip: str = "",
+            *,
+            object_name: str,
+            variant: str = "secondary",
+        ) -> Button:
+            button = Button(text, bar, variant=variant, size="sm")
+            button.setObjectName(object_name)
             if tooltip:
                 button.setToolTip(tooltip)
             button.clicked.connect(slot)
@@ -517,18 +579,37 @@ class ImageEditorWidget(QWidget):
             return button
 
         self._zoom_actual_button = add_button(
-            "100% 原尺寸", self._view.zoom_actual, "按图片原始像素显示（可滚动查看）"
+            "100% 原尺寸",
+            self._view.zoom_actual,
+            "按图片原始像素显示（可滚动查看）",
+            object_name="zoomActualButton",
+            variant="ghost",
         )
-        self._zoom_fit_button = add_button("适应窗口", self._view.zoom_fit, "缩放整张图到窗口内")
-        layout.addSpacing(10)
+        self._zoom_fit_button = add_button(
+            "适应窗口",
+            self._view.zoom_fit,
+            "缩放整张图到窗口内",
+            object_name="fitButton",
+            variant="ghost",
+        )
+        layout.addSpacing(theme.spacing(2))
         self._reset_selection_button = add_button(
-            "按比例框选", self._view.reset_selection, "把选择框恢复为居中、符合比例的最大区域"
+            "按比例框选",
+            self._view.reset_selection,
+            "把选择框恢复为居中、符合比例的最大区域",
+            object_name="ratioButton",
         )
         self._crop_button = add_button(
-            "一键裁剪", self._on_crop_clicked, "按当前选框裁剪，并缩放到推荐输出尺寸"
+            "一键裁剪",
+            self._on_crop_clicked,
+            "按当前选框裁剪，并缩放到推荐输出尺寸",
+            object_name="cropButton",
         )
         self._stretch_button = add_button(
-            "一键缩放", self._on_stretch_clicked, "把整张图（不裁剪）拉伸到当前要求的宽高比"
+            "一键缩放",
+            self._on_stretch_clicked,
+            "把整张图（不裁剪）拉伸到当前要求的宽高比",
+            object_name="stretchButton",
         )
         layout.addStretch(1)
         return bar
@@ -706,9 +787,12 @@ class ImageEditorWidget(QWidget):
         )
 
     def _set_hint(self, text: str, error: bool = False) -> None:
+        """提示行：错误态用 role="danger"，正常态 role="caption"（全局 QSS 着色）。"""
+        role = "danger" if error else "caption"
+        if self._hint_label.property("role") != role:
+            self._hint_label.setProperty("role", role)
+            _repolish(self._hint_label)
         self._hint_label.setText(text)
-        color = "#e0a24a" if error else "#8b95a8"
-        self._hint_label.setStyleSheet(f"color: {color};")
 
 
 __all__ = ["AspectCropView", "ImageEditorWidget", "pil_to_pixmap", "HANDLE_SIZE", "MIN_BOX_SIDE"]

@@ -16,6 +16,9 @@ SRC_DIR = Path(__file__).resolve().parent
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from ui.main_window import APP_TITLE, APP_VERSION, MainWindow, app_icon  # noqa: E402
+from ui.theme import ThemeManager  # noqa: E402
+
 
 def _parse_args(argv: list[str]) -> tuple[list[str], str | None]:
     """解析极简命令行参数：--open/-o 指定启动时载入的图片。"""
@@ -47,19 +50,15 @@ def main(argv: list[str] | None = None) -> int:
 
     from PySide6.QtWidgets import QApplication
 
-    from fluent_blue import ThemeManager
-
-    from ui.main_window import APP_TITLE, APP_VERSION, MainWindow, app_icon
-
     app = QApplication(qt_args)
     app.setApplicationName("MCSkyPackTool")
     app.setApplicationDisplayName(APP_TITLE)
     app.setApplicationVersion(APP_VERSION)
     app.setWindowIcon(app_icon())
-    try:
-        ThemeManager.set_theme("dark")
-    except Exception:  # noqa: BLE001 - 主题初始化失败不阻断启动
-        pass
+
+    manager = ThemeManager.instance()
+    manager.load_state()
+    manager.apply_to_app(app)
 
     window = MainWindow()
     window.show()

@@ -1,15 +1,17 @@
-"""左侧设置面板。
+"""左侧设置面板（shadcn/ui 风格设计系统）。
 
 本模块只负责界面与用户输入的收集，不做图片解码、不做文件 IO：
 
 - 对外信号：import_requested / file_dropped / kind_changed / face_size_changed /
   settings_changed / generate_requested
 - 对外方法：apply_settings / update_settings / set_image_info / set_detected_kind /
-  clear_image / set_busy / current_kind / current_face_size / current_sky
+  clear_image / set_busy / current_kind / current_face_size / current_sky /
+  sky_details_visible / set_sky_details_visible
 
-全局深色主题 QSS 由主窗口统一设置；这里只给控件起 objectName
-（DropArea / ImagePreview / PrimaryButton / Card / SectionTitle / HintLabel /
- DangerLabel），不设置全局样式。
+视觉完全来自全局 QSS（``ui.theme.styles``）与动态属性：页面不调用
+``setStyleSheet``，也不硬编码颜色；间距统一取 ``ThemeManager`` 的 token。
+卡片用 ``Card``（带标题）或保留 ``QFrame#DropArea``（拖入高亮由动态属性
+``dragActive`` 驱动），下拉框用 ``Select``，开关用 ``Switch``。
 """
 
 from __future__ import annotations
@@ -18,9 +20,8 @@ import os
 from dataclasses import fields, replace
 
 from PySide6.QtCore import QSize, Qt, QTime, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QPalette, QPixmap
+from PySide6.QtGui import QFontMetrics, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractSpinBox,
     QComboBox,
     QDoubleSpinBox,
     QFrame,
@@ -34,8 +35,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from fluent_blue import Button, Card, PrimaryButton, Switch
-
 from models.settings import (
     BLEND_MODES,
     BLEND_MODE_LABELS_ZH,
@@ -47,6 +46,9 @@ from models.settings import (
     PackSettings,
     SkyProperties,
 )
+from ui.components import Button, Card, PrimaryButton, Select, Switch
+from ui.layouts import SettingsLayout
+from ui.theme import ThemeManager
 
 __all__ = ["SettingsPanel"]
 
@@ -165,6 +167,8 @@ class SettingsPanel(QWidget):
     # ------------------------------------------------------------------
 
     def _build_ui(self) -> None:
+        theme = ThemeManager.instance()
+
         self.setObjectName("SettingsPanel")
         self.setFixedWidth(PANEL_WIDTH)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
@@ -189,8 +193,10 @@ class SettingsPanel(QWidget):
         content.setObjectName("SettingsContent")
         content.setAcceptDrops(False)
         self._content_layout = QVBoxLayout(content)
-        self._content_layout.setContentsMargins(12, 12, 12, 14)
-        self._content_layout.setSpacing(12)
+        self._content_layout.setContentsMargins(
+            theme.spacing(3), theme.spacing(3), theme.spacing(3), theme.spacing(3)
+        )
+        self._content_layout.setSpacing(theme.spacing(3))
         self._scroll.setWidget(content)
 
         self._content_layout.addWidget(self._build_import_card())
@@ -202,50 +208,33 @@ class SettingsPanel(QWidget):
     # -- 通用小构件 -----------------------------------------------------
 
     @staticmethod
-    def _make_card(title: str = "", object_name: str = "Card") -> tuple[QWidget, QVBoxLayout]:
+    def _make_card(title: str = "") -> tuple[QWidget, QVBoxLayout]:
         """创建一个分组卡片，返回 (卡片, 竖向布局)。
 
-        有标题时使用 Fluent Blue 的 ``Card``（由设计系统统一绘制背景/圆角/标题），
-        没有标题（导入区）时保留可拖拽高亮的 QFrame。
+        有标题时使用设计系统的 ``Card``（由全局 QSS 统一绘制背景 / 圆角 /
+        标题）；未命名时保留可拖拽高亮的 ``QFrame#DropArea``。
         """
         if title:
             card = Card(title=title)
-            card.setObjectName(object_name)
             return card, card.content_layout()
 
+        theme = ThemeManager.instance()
         card = QFrame()
-        card.setObjectName(object_name)
+        card.setObjectName("DropArea")
         card.setFrameShape(QFrame.Shape.NoFrame)
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 10, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(
+            theme.spacing(3), theme.spacing(3), theme.spacing(3), theme.spacing(3)
+        )
+        layout.setSpacing(theme.spacing(2))
         return card, layout
-
-    @staticmethod
-    def _make_row(text: str, widget: QWidget, label_width: int = 86) -> QHBoxLayout:
-        """一行「标签 + 控件」。"""
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
-        label = QLabel(text)
-        label.setMinimumWidth(label_width)
-        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(label)
-        row.addWidget(widget, 1)
-        return row
-
-    @staticmethod
-    def _make_hint(text: str) -> QLabel:
-        hint = QLabel(text)
-        hint.setObjectName("HintLabel")
-        hint.setWordWrap(True)
-        return hint
 
     def _make_time_edit(self, name: str, value: str) -> QTimeEdit:
         edit = QTimeEdit()
         edit.setObjectName(name)
         edit.setDisplayFormat("HH:mm")
-        edit.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        # 注意：不要用 setButtonSymbols(NoButtons)。Qt 6.12 在 NoButtons 下会把
+        # 内部 QLineEdit 的文本绘制成空白；全局 QSS 已把上下按钮宽度设为 0。
         edit.setTime(_parse_time(value, DEFAULT_TIMES.get(name, "00:00")))
         edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
         edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -254,23 +243,17 @@ class SettingsPanel(QWidget):
     # -- 1. 导入区 ------------------------------------------------------
 
     def _build_import_card(self) -> QWidget:
-        card, layout = self._make_card("", object_name="DropArea")
+        card, layout = self._make_card()
         self._drop_area = card
 
         self._drop_title = QLabel("拖入图片或点击选择")
         self._drop_title.setObjectName("DropTitle")
+        self._drop_title.setProperty("role", "section")
         self._drop_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._drop_title.setWordWrap(True)
-        font = self._drop_title.font()
-        if font.pointSize() > 0:
-            font.setPointSize(font.pointSize() + 3)
-        else:
-            font.setPixelSize(max(font.pixelSize(), 16) + 4)
-        font.setBold(True)
-        self._drop_title.setFont(font)
 
         self._drop_subtitle = QLabel("支持 PNG / JPG / JPEG / WebP")
-        self._drop_subtitle.setObjectName("HintLabel")
+        self._drop_subtitle.setProperty("role", "caption")
         self._drop_subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._drop_subtitle.setWordWrap(True)
 
@@ -287,7 +270,7 @@ class SettingsPanel(QWidget):
 
         import_row = QHBoxLayout()
         import_row.setContentsMargins(0, 0, 0, 0)
-        import_row.setSpacing(8)
+        import_row.setSpacing(ThemeManager.instance().spacing(2))
         import_row.addWidget(self._import_button, 3)
         import_row.addWidget(self._adjust_button, 2)
 
@@ -299,33 +282,32 @@ class SettingsPanel(QWidget):
         self._preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._preview.setWordWrap(True)
         self._preview.setScaledContents(False)
-        # 缩略图区域的深色底：QSS 若给 #ImagePreview 设了背景会覆盖这里，只作兜底
-        self._preview.setAutoFillBackground(True)
-        preview_palette = self._preview.palette()
-        preview_palette.setColor(QPalette.ColorRole.Window, QColor(18, 20, 24))
-        preview_palette.setColor(QPalette.ColorRole.WindowText, QColor(150, 155, 165))
-        self._preview.setPalette(preview_palette)
 
         self._file_name_label = QLabel()
         self._file_name_label.setObjectName("FileNameLabel")
+        self._file_name_label.setProperty("role", "muted")
         self._file_name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._file_name_label.setWordWrap(False)
         self._file_name_label.setVisible(False)
 
         self._size_label = QLabel()
         self._size_label.setObjectName("sizeLabel")
+        self._size_label.setProperty("role", "caption")
         self._size_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._ratio_label = QLabel()
         self._ratio_label.setObjectName("ratioLabel")
+        self._ratio_label.setProperty("role", "caption")
         self._ratio_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._kind_label = QLabel()
         self._kind_label.setObjectName("kindLabel")
+        self._kind_label.setProperty("role", "caption")
         self._kind_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._hint_label = QLabel()
         self._hint_label.setObjectName("HintLabel")
+        self._hint_label.setProperty("role", "caption")
         self._hint_label.setWordWrap(True)
         self._hint_label.setVisible(False)
 
@@ -349,48 +331,56 @@ class SettingsPanel(QWidget):
     def _build_function_card(self) -> QWidget:
         card, layout = self._make_card("功能设置")
 
-        self._kind_combo = QComboBox()
+        self._kind_combo = Select(
+            [(IMAGE_KIND_LABELS_ZH[kind.value], kind.value) for kind in IMAGE_KIND_CHOICES],
+            value=ImageKind.AUTO.value,
+        )
         self._kind_combo.setObjectName("kindCombo")
         self._kind_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self._kind_combo.setMinimumContentsLength(8)
         self._kind_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        for kind in IMAGE_KIND_CHOICES:
-            self._kind_combo.addItem(IMAGE_KIND_LABELS_ZH[kind.value], kind.value)
         self._kind_combo.setCurrentIndex(0)
 
-        self._face_size_combo = QComboBox()
+        self._face_size_combo = Select(
+            [(f"{size} × {size}", size) for size in FACE_SIZES],
+            value=DEFAULT_FACE_SIZE,
+        )
         self._face_size_combo.setObjectName("faceSizeCombo")
         self._face_size_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self._face_size_combo.setMinimumContentsLength(8)
         self._face_size_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        for size in FACE_SIZES:
-            self._face_size_combo.addItem(f"{size} × {size}", size)
-        self._face_size_combo.setCurrentIndex(max(0, self._face_size_combo.findData(DEFAULT_FACE_SIZE)))
+        self._face_size_combo.setCurrentIndex(
+            max(0, self._face_size_combo.findData(DEFAULT_FACE_SIZE))
+        )
 
-        layout.addLayout(self._make_row("图片类型", self._kind_combo))
-        layout.addLayout(self._make_row("单面像素大小", self._face_size_combo))
-        layout.addWidget(self._make_hint("六个面会分别缩放到该尺寸，总图尺寸 = 3×单面 × 2×单面"))
+        layout.addWidget(SettingsLayout.form_row("图片类型", self._kind_combo))
+        layout.addWidget(SettingsLayout.form_row("单面像素大小", self._face_size_combo))
+        layout.addWidget(
+            SettingsLayout.hint("六个面会分别缩放到该尺寸，总图尺寸 = 3×单面 × 2×单面")
+        )
 
         return card
 
     # -- 3. 天空参数 ----------------------------------------------------
 
     def _build_sky_card(self) -> QWidget:
+        theme = ThemeManager.instance()
         card, layout = self._make_card("天空参数（OptiFine）")
 
-        self._blend_combo = QComboBox()
+        self._blend_combo = Select(
+            [(BLEND_MODE_LABELS_ZH.get(mode, mode), mode) for mode in BLEND_MODES],
+            value="add",
+        )
         self._blend_combo.setObjectName("blendCombo")
         self._blend_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self._blend_combo.setMinimumContentsLength(8)
         self._blend_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        for mode in BLEND_MODES:
-            self._blend_combo.addItem(BLEND_MODE_LABELS_ZH.get(mode, mode), mode)
         add_index = self._blend_combo.findData("add")
         self._blend_combo.setCurrentIndex(add_index if add_index >= 0 else 0)
 
@@ -424,8 +414,8 @@ class SettingsPanel(QWidget):
 
         time_grid = QGridLayout()
         time_grid.setContentsMargins(0, 0, 0, 0)
-        time_grid.setHorizontalSpacing(8)
-        time_grid.setVerticalSpacing(6)
+        time_grid.setHorizontalSpacing(theme.spacing(2))
+        time_grid.setVerticalSpacing(theme.spacing(1))
         rows: tuple[tuple[str, QTimeEdit], ...] = (
             ("日出开始", self._start_in),
             ("日出完成", self._end_in),
@@ -434,6 +424,7 @@ class SettingsPanel(QWidget):
         )
         for row, (label_text, edit) in enumerate(rows):
             time_label = QLabel(label_text)
+            time_label.setProperty("role", "muted")
             time_label.setMinimumWidth(64)
             time_label.setAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -451,13 +442,13 @@ class SettingsPanel(QWidget):
         self._sky_details = QWidget()
         details_layout = QVBoxLayout(self._sky_details)
         details_layout.setContentsMargins(0, 0, 0, 0)
-        details_layout.setSpacing(8)
-        details_layout.addLayout(self._make_row("混合模式", self._blend_combo))
+        details_layout.setSpacing(theme.spacing(2))
+        details_layout.addWidget(SettingsLayout.form_row("混合模式", self._blend_combo))
         details_layout.addWidget(self._rotate_check)
-        details_layout.addLayout(self._make_row("旋转速度", self._speed_spin))
+        details_layout.addWidget(SettingsLayout.form_row("旋转速度", self._speed_spin))
         details_layout.addWidget(self._fade_check)
         details_layout.addLayout(time_grid)
-        details_layout.addWidget(self._make_hint(self._fade_hint_text()))
+        details_layout.addWidget(SettingsLayout.hint(self._fade_hint_text()))
 
         layout.addWidget(self._sky_toggle)
         layout.addWidget(self._sky_details)
@@ -467,9 +458,8 @@ class SettingsPanel(QWidget):
     # -- 4. 制作按钮 ----------------------------------------------------
 
     def _build_generate_button(self) -> QWidget:
-        self._generate_button = PrimaryButton("制作图片", size="large", full_width=True)
+        self._generate_button = PrimaryButton("制作图片", size="lg", full_width=True)
         self._generate_button.setObjectName("PrimaryButton")
-        self._generate_button.setProperty("primary", True)
         self._generate_button.setEnabled(False)
         return self._generate_button
 
@@ -855,10 +845,11 @@ class SettingsPanel(QWidget):
         )
 
     def _show_hint(self, text: str = "", error: bool = False) -> None:
+        """提示行：错误态用动态属性 role="danger"（全局 QSS 着色），正常态 role="caption"。"""
         text = str(text or "").strip()
-        target_name = "DangerLabel" if (text and error) else "HintLabel"
-        if self._hint_label.objectName() != target_name:
-            self._hint_label.setObjectName(target_name)
+        role = "danger" if (text and error) else "caption"
+        if self._hint_label.property("role") != role:
+            self._hint_label.setProperty("role", role)
             _repolish(self._hint_label)
         self._hint_label.setText(text)
         self._hint_label.setVisible(bool(text))

@@ -78,30 +78,18 @@ _icon_candidates = [
 APP_ICON = next((str(p) for p in _icon_candidates if p.is_file()), None)
 
 # ---------------------------------------------------------------------------
-# Fluent Blue 设计系统：主题 token / SVG 图标等数据文件需要一起打包
-# ---------------------------------------------------------------------------
-try:
-    from PyInstaller.utils.hooks import collect_data_files, collect_submodules
-
-    datas += collect_data_files("fluent_blue")
-    _fluent_hidden = collect_submodules("fluent_blue")
-except Exception as _exc:  # pragma: no cover - 打包环境异常时不让构建中断
-    print("[mcsky.spec] 警告：收集 fluent_blue 资源失败：%s" % _exc)
-    _fluent_hidden = []
-
-# ---------------------------------------------------------------------------
 # 隐式导入：QtWebEngine 的动态加载在静态分析中无法完全识别
 # ---------------------------------------------------------------------------
 hiddenimports = [
     "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebEngineCore",
     "PySide6.QtWebChannel",
-    # fluent_blue 在 compatibility 层用 importlib 动态加载 QtSvg（图标渲染），
-    # PyInstaller 静态分析看不到，必须显式声明，否则打包后启动报
+    # 图标由 ui.icons 通过 QSvgRenderer 动态渲染 SVG，PyInstaller 静态分析
+    # 看不到该依赖，必须显式声明，否则打包后启动报
     # ModuleNotFoundError: No module named 'PySide6.QtSvg'。
     "PySide6.QtSvg",
     "PySide6.QtSvgWidgets",
-] + _fluent_hidden
+]
 
 # ---------------------------------------------------------------------------
 # 排除无关模块，减小体积（只排除确定用不到的重型库，避免误伤 Qt 内部依赖）

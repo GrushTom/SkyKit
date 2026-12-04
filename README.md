@@ -20,7 +20,7 @@
 - **资源包生成**：自动生成 `pack.mcmeta`、`sky0.png`（3×2 六面总图）与 `sky0.properties`，按目标 Minecraft 版本写入对应的 `pack_format`。
 - **多格式导出**：资源包 ZIP、天空总图 PNG、六面单独 PNG（bottom / top / east / south / west / north）、配置文件；另外提供「按 CTS 方位导出六面」，直接得到与 CubeTheSphere 命名一致的 `原名_bottom.png` … `原名_right.png`。
 - **ZIP 优先导出**：勾选「打包为 ZIP」时只保留最终 ZIP，构建完成后自动清理源文件与临时目录；取消勾选才保留资源包文件夹（适合需要直接改配置的场合）。
-- **Fluent Blue 界面**：基于 [fluent-blue](https://pypi.org/project/fluent-blue/) 设计系统重构界面（卡片、开关、按钮、Fluent 图标），默认深色主题，可在「视图」菜单切换浅色主题。
+- **shadcn/ui 风格界面**：内置自研轻量 Design System（语义化颜色 Token、圆角/间距/字体 Token、组件库、Lucide 风格内联 SVG 图标），默认深色 slate 主题，可在「视图」菜单切换浅色主题；界面与业务逻辑解耦，页面中不写内联 QSS。
 - **可自定义布局**：顶部信息栏、左侧设置面板、中间预览区、右侧结果面板、天空参数详情都可在「视图(&V)」菜单中单独显示/隐藏；中间与右侧的宽度可直接拖拽分隔条调整，支持「恢复默认布局」，并在退出时记住布局，下次启动自动恢复。
 - **主界面信息栏**：顶部显示程序图标与名称，以及 GitHub 项目主页、QQ 群、博客、B 站链接（点击直接打开）；右上角 `×` 可隐藏信息栏，隐藏后布局自动重排。
 - **天空参数可折叠**：「天空参数（OptiFine）」卡片顶部有「显示天空参数」开关，关闭后只隐藏详细参数、不影响已填写的值。
@@ -38,7 +38,7 @@
 | 操作系统 | Windows 10 / 11 64 位（主要目标平台；源码本身不绑定 Windows） |
 | Python | 3.11 及以上（当前开发环境为 3.12.10） |
 | GUI 依赖 | PySide6（自带 Qt WebEngine，是 3D 预览的前提，安装体积较大属正常） |
-| 界面设计系统 | fluent-blue（Fluent 风格组件、主题与图标，pip 包名 `fluent-blue`） |
+| 界面设计系统 | 自研 shadcn/ui 风格 Design System（`src/ui/theme` + `src/ui/components`，无额外第三方 UI 依赖） |
 | 图片处理 | Pillow、NumPy |
 | 显卡 | 支持 WebGL 的显卡与较新的驱动（QtWebEngine 渲染 3D 预览需要） |
 | 磁盘 | 建议预留约 1 GB（虚拟环境 + PySide6 / QtWebEngine） |
@@ -59,8 +59,7 @@ pip install -r requirements.txt
 - 也可以直接使用已有的 `.venv`，无需重复创建。
 - 如果需要跑测试或打包 EXE，请改装开发依赖：`pip install -r requirements-dev.txt`（它已包含运行依赖）。
 - 安装 PySide6 时 `PySide6-Essentials` / `PySide6-Addons`（含 QtWebEngine）会一起装好，无需单独安装。
-- 界面组件来自 **fluent-blue**：`requirements.txt` 已包含 `fluent-blue[pyside6]`；如果手工安装，请执行
-  `pip install "fluent-blue[pyside6]"`（该包会根据环境自动使用已安装的 PySide6）。
+- 界面组件与主题全部在仓库内实现（`src/ui/theme`、`src/ui/components`），不依赖第三方 UI 框架；图标为内联 SVG，由 `PySide6.QtSvg` 渲染。
 
 ## 运行
 
@@ -272,6 +271,25 @@ MySkyPack/
                └─ sky1.properties   # source=./sky1.png
 ```
 
+## 界面设计系统（Design System）
+
+界面按 shadcn/ui 的思路自研，全部位于 `src/ui` 下，不引入第三方 UI 框架：
+
+- **设计 Token**（`src/ui/theme/tokens.py`）：语义化颜色（`background` / `foreground` / `card` / `primary` / `secondary` / `muted` / `accent` / `destructive` / `border` / `ring` 等）、间距、圆角、控件高度、布局尺寸、字号与字重，深色与浅色各一套。
+- **主题管理器**（`src/ui/theme/theme_manager.py`）：`ThemeManager.instance()` 单例，支持深色 / 浅色 / 跟随系统，切换时发出 `theme_changed` 信号并重建全局样式；主题选择写入 `QSettings`，下次启动自动恢复。
+- **全局样式**（`src/ui/theme/styles.py`）：整个应用**唯一**的 QSS 来源，由 Token 生成；页面与组件中不写内联 QSS，避免样式散落。
+- **组件库**（`src/ui/components`）：`Button` / `PrimaryButton` / `IconButton` / `Input` / `Textarea` / `Card`（`CardHeader` / `CardContent` / `CardFooter`）/ `Badge` / `Switch` / `Checkbox` / `Select` / `Tabs` / `Separator` / `Progress` / `Tooltip` / `Toast` / `Table` / `Dialog`，通过 `from ui.components import ...` 使用。
+- **图标**（`src/ui/icons`）：Lucide 风格内联 SVG，按主题前景色动态渲染色值，避免为深浅主题维护两套图片。
+- **布局**（`src/ui/layouts`）：`Header`（信息栏）、`PageHeader`、`SettingsLayout`（设置行）等可复用布局；组件展示页见 `src/ui/pages/gallery.py`。
+
+> 迁移原则：**业务逻辑、转换算法、导出规则与对外接口保持不变**，只替换视觉与交互层；详细规划见 `docs/ai-read.md`。
+
+组件库与全部状态可以在 `src/ui/pages/gallery.py` 的展示页中预览（也可作为二次开发参考）：
+
+| 深色主题 | 浅色主题 |
+| --- | --- |
+| ![组件库 · 深色](docs/screenshot_gallery.png) | ![组件库 · 浅色](docs/screenshot_gallery_light.png) |
+
 ## 项目结构
 
 ```text
@@ -280,9 +298,14 @@ mcSkyPack/
 │  ├─ main.py                    # 程序入口（处理 sys.path 后启动主窗口）
 │  ├─ ui/
 │  │  ├─ main_window.py          # 主窗口：拖拽、可自定义布局、信息栏、流程编排
-│  │  ├─ settings_panel.py       # 左侧参数面板（Fluent 组件、天空参数开关）
+│  │  ├─ settings_panel.py       # 左侧参数面板（shadcn 风格组件、天空参数开关）
 │  │  ├─ image_editor.py         # 「图片调整」页：原尺寸查看 + 比例框选/一键缩放
-│  │  └─ preview_widget.py       # Qt WebEngine 3D 预览与控制
+│  │  ├─ preview_widget.py       # Qt WebEngine 3D 预览与控制
+│  │  ├─ theme/                  # Design System：tokens.py / styles.py / theme_manager.py
+│  │  ├─ components/             # 组件库：Button、Card、Input、Switch、Select、Tooltip…
+│  │  ├─ icons/                  # Lucide 风格内联 SVG 图标（按主题着色）
+│  │  ├─ layouts/                # 可复用布局：Header、PageHeader、SettingsLayout
+│  │  └─ pages/                  # 页面：gallery.py（组件展示）
 │  ├─ core/
 │  │  ├─ image_loader.py         # 图片读取、EXIF 方向、格式校验
 │  │  ├─ image_detector.py       # 按宽高比识别图片类型
@@ -344,7 +367,7 @@ powershell -ExecutionPolicy Bypass -File build_exe.ps1
 - 采用 **onedir**（目录模式）而非 onefile：QtWebEngine 附属文件很多，onefile 每次启动都要解压到临时目录，首启明显更慢，且不便于排查资源缺失问题；目录模式启动快、结构直观。
 - 打包体积较大（QtWebEngine 本身就有数百 MB）属正常现象；首次启动通常也会比后续启动慢一些。
 - 未安装 PyInstaller 时无法真正打包，脚本会直接给出安装命令并退出。
-- `mcsky.spec` 会把 **fluent-blue 的主题 token 与 SVG 图标数据**一并打包（`collect_data_files`），并把 `assets/icons/app_icon.png` 作为 EXE 图标；如果替换图标，直接覆盖该 png 即可（PyInstaller 会自动转换成 .ico）。
+- `mcsky.spec` 会把 `assets/preview` 下的预览页面、`assets/icons` 内的图标资源一并打包，并把 `assets/icons/app_icon.png` 作为 EXE 图标；如果替换图标，直接覆盖该 png 即可（PyInstaller 会自动转换成 .ico）。`PySide6.QtSvg` 已显式列入 `hiddenimports`，因为 SVG 图标是运行时动态渲染的，静态分析发现不了。
 
 ## 常见问题
 

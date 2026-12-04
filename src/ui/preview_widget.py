@@ -231,19 +231,12 @@ class PreviewWidget(QWidget):
         self._fallback = QLabel(self)
         self._fallback.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._fallback.setWordWrap(True)
-        self._fallback.setStyleSheet(
-            "QLabel { background: #14181d; color: #cfd8e3; padding: 18px;"
-            " font-size: 13px; line-height: 1.6; }"
-        )
+        self._fallback.setProperty("role", "previewFallback")
         self._fallback.hide()
 
         self._notice = QLabel(self)
         self._notice.setWordWrap(True)
-        self._notice.setStyleSheet(
-            "QLabel { background: rgba(20, 24, 30, 225); color: #ffcc66;"
-            " border: 1px solid rgba(255, 204, 102, 110); border-radius: 6px;"
-            " padding: 8px 10px; font-size: 12px; }"
-        )
+        self._notice.setProperty("role", "previewNotice")
         self._notice.hide()
 
         self._layout = QVBoxLayout(self)

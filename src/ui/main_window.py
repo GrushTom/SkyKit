@@ -43,7 +43,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from fluent_blue import Button, Card, PrimaryButton, Switch, ThemeManager
+from ui.components import Button, Card, PrimaryButton, Switch
+from ui.layouts import Header
+from ui.theme import ThemeManager
 
 from core.image_adjust import aspect_for_kind, ratio_matches
 from core.image_detector import DetectionResult, detect_image
@@ -72,7 +74,7 @@ from utils.image_utils import ImageError, human_size
 from utils.validation import sanitize_file_stem, sanitize_pack_name, validate_pack_name
 
 APP_TITLE = "MC 天空材质包工具"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 
 #: 项目主页 / 反馈渠道
 PROJECT_URL = "https://github.com/GrushTom/mcSkyOverlayMaker"
@@ -291,6 +293,7 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self._ui_store = QSettings("GrushTom", "MCSkyPackTool")
 
+        ThemeManager.instance().load_state()
         self._build_ui()
         self._build_actions()
         self._connect_signals()
@@ -350,57 +353,22 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
 
     def _build_banner(self, parent: QWidget) -> QWidget:
-        banner = QFrame(parent)
-        banner.setObjectName("AppBanner")
-        layout = QHBoxLayout(banner)
-        layout.setContentsMargins(14, 10, 12, 10)
-        layout.setSpacing(12)
-
-        logo = QLabel()
-        logo.setObjectName("AppLogo")
-        pixmap = QPixmap(str(app_icon_path()))
-        if not pixmap.isNull():
-            logo.setPixmap(
-                pixmap.scaled(
-                    52,
-                    52,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
-        else:  # pragma: no cover - 图标缺失时的兜底
-            logo.setText("MC")
-        layout.addWidget(logo)
-
-        titles = QVBoxLayout()
-        titles.setContentsMargins(0, 0, 0, 0)
-        titles.setSpacing(2)
-        app_title = QLabel(APP_TITLE)
-        app_title.setObjectName("AppTitle")
-        subtitle = QLabel("Fluent Blue 界面 · 1.8.9 兼容 · CTS 六面导出 · 布局可自定义")
-        subtitle.setObjectName("AppSubtitle")
-        titles.addWidget(app_title)
-        titles.addWidget(subtitle)
-        layout.addLayout(titles, 1)
-
-        for text, url, tip, icon in (
-            ("GitHub", PROJECT_URL, "打开 GitHub 项目主页", "code"),
-            ("QQ 群", QQ_GROUP_URL, "加入 QQ 交流群", "message"),
-            ("博客", BLOG_URL, "打开作者博客", "globe"),
-            ("B站", BILIBILI_URL, "打开 B 站主页", "play"),
-        ):
-            link = Button(text, variant="ghost", size="small", icon=icon)
-            link.setToolTip(tip)
-            link.clicked.connect(
-                lambda _checked=False, target=url: self._open_url(target)
-            )
-            layout.addWidget(link)
-
-        self._banner_close_button = Button("×", variant="ghost", size="small")
-        self._banner_close_button.setToolTip("隐藏顶部信息栏（可在「视图」菜单重新打开）")
-        self._banner_close_button.clicked.connect(lambda: self._set_banner_visible(False))
-        layout.addWidget(self._banner_close_button)
-        return banner
+        """顶部信息栏：应用图标 + 标题 + 项目链接 + 主题切换 + 关闭按钮。"""
+        return Header(
+            parent,
+            title=APP_TITLE,
+            subtitle="shadcn/ui 风格 · 1.8.9 兼容 · CTS 六面导出 · 布局可自定义",
+            icon_path=str(app_icon_path()),
+            links=[
+                ("GitHub", "code", PROJECT_URL),
+                ("QQ 群", "message", QQ_GROUP_URL),
+                ("博客", "globe", BLOG_URL),
+                ("B站", "play", BILIBILI_URL),
+            ],
+            on_link=self._open_url,
+            on_close=lambda: self._set_banner_visible(False),
+            closable=True,
+        )
 
     def _open_url(self, url: str) -> None:
         QDesktopServices.openUrl(QUrl(url))
@@ -531,7 +499,7 @@ class MainWindow(QMainWindow):
         # 第一行：视角与显示选项
         row1 = QHBoxLayout()
         row1.setSpacing(10)
-        self._reset_view_button = Button("重置视角", variant="outline", size="small")
+        self._reset_view_button = Button("重置视角", variant="outline", size="sm")
         row1.addWidget(self._reset_view_button)
 
         self._auto_rotate_check = Switch("自动旋转")
@@ -660,7 +628,7 @@ class MainWindow(QMainWindow):
         self._output_edit = QLineEdit(self._settings.output_dir)
         self._output_edit.setPlaceholderText("选择资源包输出目录")
         out_row.addWidget(self._output_edit, 1)
-        self._browse_button = Button("浏览…", variant="outline", size="small")
+        self._browse_button = Button("浏览…", variant="outline", size="sm")
         out_row.addWidget(self._browse_button)
         layout.addLayout(out_row)
 
@@ -672,7 +640,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._export_faces_check)
 
         cts_row = QHBoxLayout()
-        self._cts_faces_button = Button("按 CTS 方位导出六面", variant="outline", size="small")
+        self._cts_faces_button = Button("按 CTS 方位导出六面", variant="outline", size="sm")
         self._cts_faces_button.setToolTip(
             "按 CubeTheSphere 的方位命名，把当前结果的六面图单独导出到输出目录：\n"
             "bottom / top / back / left / front / right\n"
@@ -693,9 +661,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._estimate_label)
 
         button_row = QHBoxLayout()
-        self._export_button = PrimaryButton("生成材质包", size="large")
+        self._export_button = PrimaryButton("生成材质包", size="lg")
         self._export_button.setEnabled(False)
-        self._open_output_button = Button("打开输出目录", variant="outline", size="small")
+        self._open_output_button = Button("打开输出目录", variant="outline", size="sm")
         self._open_output_button.setEnabled(False)
         button_row.addWidget(self._export_button, 2)
         button_row.addWidget(self._open_output_button, 1)
@@ -714,15 +682,8 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _make_card(title: str, parent: QWidget | None = None) -> tuple[QWidget, QVBoxLayout]:
-        if title:
-            card = Card(parent, title=title)
-            return card, card.content_layout()
-        card = QFrame(parent)
-        card.setObjectName("Card")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 10, 12, 12)
-        layout.setSpacing(8)
-        return card, layout
+        card = Card(parent, title=title) if title else Card(parent)
+        return card, card.content_layout()
 
     # ------------------------------------------------------------------
     # 菜单与动作
@@ -790,6 +751,7 @@ class MainWindow(QMainWindow):
         self._act_theme_light = QAction("浅色主题", self, checkable=True)
         self._act_theme_light.triggered.connect(lambda: self._switch_theme("light"))
         view_menu.addAction(self._act_theme_light)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
 
         help_menu = menu.addMenu("帮助(&H)")
         about_action = QAction("关于", self)
@@ -809,11 +771,15 @@ class MainWindow(QMainWindow):
             help_menu.addAction(link_action)
 
     def _switch_theme(self, theme: str) -> None:
-        ThemeManager.set_theme(theme)
+        manager = ThemeManager.instance()
+        manager.set_mode(theme)
+        self._on_theme_changed(manager.resolved_mode())
+        self._status(f"已切换为{('深色' if manager.resolved_mode() == 'dark' else '浅色')}主题")
+
+    def _on_theme_changed(self, actual: str) -> None:
         if hasattr(self, "_act_theme_dark"):
-            self._act_theme_dark.setChecked(theme == "dark")
-            self._act_theme_light.setChecked(theme == "light")
-        self._status(f"已切换为{('深色' if theme == 'dark' else '浅色')}主题")
+            self._act_theme_dark.setChecked(actual == "dark")
+            self._act_theme_light.setChecked(actual == "light")
 
     def _reset_layout(self) -> None:
         for action, panel in (
@@ -875,26 +841,10 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def _apply_theme(self) -> None:
-        # 使用 Fluent Blue 设计系统提供统一主题（深色默认，可在「视图」菜单切换）
         try:
-            ThemeManager.set_theme("dark")
-        except Exception:  # noqa: BLE001 - 主题失败时退回原生深色 QSS
-            self.setStyleSheet(DARK_STYLE)
-        app = QApplication.instance()
-        if app is not None:
-            app.setStyle("Fusion")
-        palette = self.palette()
-        palette.setColor(palette.ColorRole.Window, QColor("#14161a"))
-        palette.setColor(palette.ColorRole.WindowText, QColor("#e6e9ef"))
-        palette.setColor(palette.ColorRole.Base, QColor("#1b1f27"))
-        palette.setColor(palette.ColorRole.Text, QColor("#e6e9ef"))
-        palette.setColor(palette.ColorRole.Button, QColor("#242a36"))
-        palette.setColor(palette.ColorRole.ButtonText, QColor("#e6e9ef"))
-        palette.setColor(palette.ColorRole.Highlight, QColor("#4c8dff"))
-        palette.setColor(palette.ColorRole.HighlightedText, QColor("#ffffff"))
-        self.setPalette(palette)
-        font = QFont("Microsoft YaHei UI", 9)
-        self.setFont(font)
+            ThemeManager.instance().apply_to_app()
+        except Exception:  # noqa: BLE001 - 主题失败不阻断启动
+            pass
 
     # ------------------------------------------------------------------
     # 图片导入
@@ -1478,7 +1428,7 @@ class MainWindow(QMainWindow):
             "支持 360° 全景图、立方体贴图、普通 3×2 图片，自动处理六面朝向与接缝。<br>"
             "支持 OptiFine 现代布局与 Minecraft 1.8.9 旧版 mcpatcher 布局。<br>"
             "导入后可在「图片调整」页以原尺寸查看、按比例框选或一键缩放。<br><br>"
-            "技术栈：PySide6 / Fluent Blue / Pillow / NumPy / three.js。<br><br>"
+            "技术栈：PySide6 / 自研 shadcn/ui 风格 Design System / Pillow / NumPy / three.js。<br><br>"
             f"GitHub：<a href=\"{PROJECT_URL}\">{PROJECT_URL}</a><br>"
             f"QQ 群：<a href=\"{QQ_GROUP_URL}\">{QQ_GROUP_URL}</a><br>"
             f"博客：<a href=\"{BLOG_URL}\">{BLOG_URL}</a><br>"
@@ -1535,121 +1485,6 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
-# ---------------------------------------------------------------------------
-# 深色主题
-# ---------------------------------------------------------------------------
-
-DARK_STYLE = """
-QMainWindow, QDialog { background: #14161a; }
-QWidget { color: #e6e9ef; font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif; font-size: 13px; }
-QMenuBar { background: #171a20; border-bottom: 1px solid #262c38; }
-QMenuBar::item { padding: 5px 10px; background: transparent; }
-QMenuBar::item:selected { background: #242a36; border-radius: 4px; }
-QMenu { background: #1b1f27; border: 1px solid #2c3242; padding: 4px; }
-QMenu::item { padding: 6px 24px 6px 16px; border-radius: 4px; }
-QMenu::item:selected { background: #2b3446; }
-
-QStatusBar { background: #171a20; border-top: 1px solid #262c38; color: #9aa4b8; }
-QStatusBar QLabel { color: #9aa4b8; }
-
-QSplitter::handle { background: transparent; }
-QSplitter::handle:hover { background: #2c3242; }
-
-#Card { background: #1b1f27; border: 1px solid #262c38; border-radius: 10px; }
-#CardTitle { color: #c8d0e0; font-weight: 600; font-size: 13px; padding-bottom: 2px; }
-#SectionTitle { color: #eef2fa; font-weight: 600; font-size: 15px; }
-#HintLabel { color: #8b95a8; font-size: 12px; }
-#InfoLabel { color: #b9c2d4; font-size: 12px; }
-#TinyLabel { color: #8b95a8; font-size: 11px; }
-#StatusLabel { color: #9aa4b8; padding-left: 4px; }
-#ImagePreview {
-  background: #10131a; border: 1px dashed #313a4d; border-radius: 8px;
-  color: #6b768c;
-}
-QFrame#Toolbar { background: #1b1f27; border: 1px solid #262c38; border-radius: 8px; }
-
-QTabWidget#CenterTabs::pane { border: none; }
-QTabWidget#CenterTabs > QTabBar::tab {
-  background: #1b1f27; border: 1px solid #262c38; border-bottom: none;
-  border-top-left-radius: 8px; border-top-right-radius: 8px;
-  padding: 6px 18px; margin-right: 4px; color: #9aa4b8;
-}
-QTabWidget#CenterTabs > QTabBar::tab:selected { background: #232a37; color: #eef2fa; }
-QTabWidget#CenterTabs > QTabBar::tab:hover { color: #e6e9ef; }
-
-#AspectCropView { border: 1px solid #262c38; border-radius: 8px; background: #10131a; }
-#adjustButton { padding: 5px 8px; font-size: 12px; }
-
-QPushButton {
-  background: #262d3b; border: 1px solid #313a4d; border-radius: 7px;
-  padding: 7px 14px; color: #e6e9ef;
-}
-QPushButton:hover { background: #2e3646; border-color: #3d4a61; }
-QPushButton:pressed { background: #232a37; }
-QPushButton:disabled { background: #1d222c; color: #5d6678; border-color: #262c38; }
-#SmallButton { padding: 5px 10px; font-size: 12px; }
-#PrimaryButton {
-  background: #3b6fd4; border: 1px solid #4c8dff; border-radius: 9px;
-  font-weight: 600; font-size: 15px; color: #ffffff;
-}
-#PrimaryButton:hover { background: #4c82e6; }
-#PrimaryButton:pressed { background: #3362bd; }
-#PrimaryButton:disabled { background: #232a37; color: #5d6678; border-color: #2c3242; }
-
-QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QTimeEdit {
-  background: #10131a; border: 1px solid #2c3242; border-radius: 6px;
-  padding: 5px 8px; color: #e6e9ef; selection-background-color: #3b6fd4;
-}
-QLineEdit:focus, QComboBox:focus, QTimeEdit:focus { border-color: #4c8dff; }
-QComboBox::drop-down { border: none; width: 20px; }
-QComboBox QAbstractItemView {
-  background: #1b1f27; border: 1px solid #2c3242; selection-background-color: #2b3446;
-  outline: none;
-}
-
-QCheckBox { spacing: 6px; color: #cfd6e4; }
-QCheckBox::indicator {
-  width: 15px; height: 15px; border-radius: 4px;
-  border: 1px solid #3d4a61; background: #10131a;
-}
-QCheckBox::indicator:checked { background: #4c8dff; border-color: #4c8dff; }
-
-QSlider::groove:horizontal { height: 4px; background: #2c3242; border-radius: 2px; }
-QSlider::sub-page:horizontal { background: #4c8dff; border-radius: 2px; }
-QSlider::handle:horizontal {
-  width: 13px; height: 13px; margin: -5px 0; border-radius: 7px;
-  background: #dfe6f5; border: 1px solid #4c8dff;
-}
-
-QListWidget, QPlainTextEdit {
-  background: #10131a; border: 1px solid #2c3242; border-radius: 6px;
-  color: #cbd3e1; selection-background-color: #2b3446;
-}
-QListWidget::item { padding: 4px 6px; }
-QListWidget::item:alternate { background: #141822; }
-
-QProgressBar {
-  background: #1d222c; border: 1px solid #2c3242; border-radius: 6px;
-  text-align: center; color: #cbd3e1; max-height: 16px;
-}
-QProgressBar::chunk { background: #4c8dff; border-radius: 5px; }
-
-QScrollArea { background: transparent; border: none; }
-QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
-QScrollBar::handle:vertical { background: #333d4f; border-radius: 5px; min-height: 24px; }
-QScrollBar::handle:vertical:hover { background: #42506a; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar:horizontal { background: transparent; height: 10px; }
-QScrollBar::handle:horizontal { background: #333d4f; border-radius: 5px; min-width: 24px; }
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-
-QToolTip {
-  background: #1b1f27; color: #e6e9ef; border: 1px solid #3d4a61;
-  border-radius: 4px; padding: 4px 6px;
-}
-"""
-
-
 def run(argv: list[str] | None = None) -> int:
     """启动应用（供 main.py 与测试调用）。"""
     app = QApplication.instance()
@@ -1663,6 +1498,9 @@ def run(argv: list[str] | None = None) -> int:
         ThemeManager.set_theme("dark")
     except Exception:  # noqa: BLE001 - 主题初始化失败不阻断启动
         pass
+    manager = ThemeManager.instance()
+    manager.load_state()
+    manager.apply_to_app(app)
     window = MainWindow()
     window.show()
     return app.exec()

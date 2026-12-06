@@ -11,7 +11,7 @@ from typing import Callable
 
 from ..core.image_loader import load_image
 from ..core.optifine_converter import ConversionResult, convert_image
-from ..errors import invalid_argument, translate_image_error
+from ..errors import TaskCancelled, invalid_argument, translate_image_error
 from ..models.settings import FACE_ORDER, FACE_SIZES, ImageKind
 from ..utils.image_utils import save_png
 from .results import ConvertResult
@@ -69,6 +69,8 @@ def convert_to_directory(
             face_size=face_size,
             progress=progress,
         )
+    except TaskCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc) from exc
 
@@ -83,6 +85,8 @@ def convert_to_directory(
                 face_paths[face] = str(save_png(result.faces[face], faces_dir / f"{face}.png"))
     except OSError as exc:
         raise translate_image_error(exc) from exc
+    except TaskCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc, default="EXPORT_FAILED") from exc
 

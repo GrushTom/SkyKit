@@ -230,6 +230,12 @@ def build_parser() -> argparse.ArgumentParser:
     adjust.add_argument("--target", type=_split_size, default=None)
     adjust.add_argument("--allow-upscale", action="store_true")
     adjust.set_defaults(handler=_adjust)
+
+    serve = sub.add_parser(
+        "serve",
+        help="以 JSON Lines 协议在 stdin/stdout 运行 Sidecar 服务（stdout 只允许协议消息）",
+    )
+    serve.add_argument("--max-workers", type=int, default=2, help="并发任务线程数（默认 2）")
     return parser
 
 
@@ -271,6 +277,15 @@ def main(argv: list[str] | None = None) -> int:
         stream=sys.stderr,
         format="%(levelname)s %(name)s: %(message)s",
     )
+
+    if args.command == "serve":
+        # Sidecar 模式：stdout 由协议服务器独占，不走单次 JSON 输出路径。
+        from .protocol.server import serve_stdio
+
+        return serve_stdio(
+            max_workers=int(getattr(args, "max_workers", 2)),
+            log_level=logging.DEBUG if getattr(args, "verbose", False) else logging.INFO,
+        )
 
     try:
         result = _dispatch(args)

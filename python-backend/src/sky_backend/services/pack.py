@@ -18,7 +18,7 @@ from ..core.pack_builder import (
     pack_layout_for,
     plan_pack,
 )
-from ..errors import invalid_argument, translate_image_error
+from ..errors import TaskCancelled, invalid_argument, translate_image_error
 from ..models.settings import (
     DEFAULT_FACE_SIZE,
     DEFAULT_MC_VERSION,
@@ -90,6 +90,8 @@ def _convert_for_pack(
             face_size=face_size,
             progress=progress,
         )
+    except TaskCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc) from exc
     return loaded, result
@@ -155,6 +157,8 @@ def plan_pack_from_file(
     )
     try:
         plan = plan_pack(converted.faces, settings)
+    except TaskCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc, default="EXPORT_FAILED") from exc
     layout = pack_layout_for(settings.mc_version)
@@ -205,6 +209,8 @@ def build_pack_from_file(
     )
     try:
         report = build_pack(converted.faces, settings, progress=progress)
+    except TaskCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc, default="EXPORT_FAILED") from exc
     return PackResult(
@@ -237,6 +243,8 @@ def export_cts_faces_from_file(
     stem = _source_stem(source, source_stem)
     try:
         paths = export_cts_faces(converted.faces, output_dir, stem)
+    except TaskCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc, default="EXPORT_FAILED") from exc
     names = [names for names, _filename in cts_face_filenames(stem)]

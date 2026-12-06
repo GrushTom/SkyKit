@@ -15,7 +15,7 @@ from ..core.image_adjust import (
     target_size_for,
 )
 from ..core.image_loader import load_image
-from ..errors import invalid_argument, translate_image_error
+from ..errors import TaskCancelled, invalid_argument, translate_image_error
 from ..utils.image_utils import ImageError, save_png
 from .results import AdjustResult
 
@@ -61,6 +61,8 @@ def crop_to_file(
             allow_upscale=allow_upscale,
         )
         saved = save_png(adjusted, output)
+    except TaskCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc, default="EXPORT_FAILED") from exc
     return AdjustResult(
@@ -85,6 +87,8 @@ def stretch_to_file(
         loaded = load_image(source)
         adjusted = apply_stretch(loaded.image, pair)
         saved = save_png(adjusted, output)
+    except TaskCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc, default="EXPORT_FAILED") from exc
     return AdjustResult(

@@ -22,7 +22,19 @@ ERROR_CODES: tuple[str, ...] = (
     "EXPORT_FAILED",
     "IO_ERROR",
     "INTERNAL_ERROR",
+    # ---- 协议层（JSON Lines v1）----
+    "INVALID_REQUEST",
+    "UNSUPPORTED_PROTOCOL_VERSION",
+    "UNKNOWN_METHOD",
+    "DUPLICATE_REQUEST_ID",
+    "TASK_NOT_FOUND",
+    "CANCELLED",
+    "SHUTTING_DOWN",
 )
+
+
+class TaskCancelled(Exception):
+    """协作式取消信号（由协议层抛出；services 必须原样向上传播）。"""
 
 
 class BackendError(Exception):

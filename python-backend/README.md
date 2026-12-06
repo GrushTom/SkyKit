@@ -72,3 +72,31 @@ pack = build_pack_from_file("input.png", "out", mc_version="1.8.9")
 
 其中 `test_no_qt.py` 会在子进程中用 import hook 屏蔽 PySide6/PyQt5/PyQt6，
 再执行导入 + 检测 + 转换，证明后端不依赖 Qt。
+
+## JSON Lines 协议服务（Sidecar，Phase 2）
+
+```powershell
+$env:PYTHONPATH = "python-backend/src"
+.venv\Scripts\python.exe -m sky_backend serve
+```
+
+stdin/stdout 使用 UTF-8 JSON Lines（每行一条消息），stdout **只允许协议消息**，日志一律写
+stderr。协议版本为 `1`，实现方法：`health`、`inspect_image`、`convert_image`、
+`adjust_image`、`plan_pack`、`build_pack`、`export_faces`、`cancel_task`、`shutdown`。
+
+请求示例（向 stdin 写入一行）：
+
+```json
+{"protocol_version":1,"type":"request","request_id":"r-1","method":"convert_image","task_id":"t-1","params":{"path":"input.png","output_dir":"out/convert","face_size":1024}}
+```
+
+响应成功后 stdout 会先收到若干 `progress` 事件，再收到：
+
+```json
+{"protocol_version":1,"type":"response","request_id":"r-1","task_id":"t-1","ok":true,"result":{"output_dir":"out/convert","sky_path":"out/convert/sky.png","face_size":1024,"texture_width":3072,"texture_height":2048,"seam_score":99.7}}
+```
+
+失败时为 `{"ok":false,"error":{"code":"INVALID_ARGUMENT","message":"...","details":{}}}`。
+取消用 `cancel_task`（协作式，在下一个进度检查点生效）；`shutdown` 会取消所有任务、等待
+worker 结束后返回并退出（退出码 0）。协议细节见 `docs/ai/04-python-protocol.md`，协议测试见
+`python-backend/tests/test_protocol.py`。

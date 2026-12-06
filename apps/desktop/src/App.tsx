@@ -49,7 +49,7 @@ export default function App(): React.JSX.Element {
         </TabsList>
 
         <div className="ml-auto flex items-center gap-2">
-          <Badge variant="outline">v0.3.0 · Task 05</Badge>
+          <Badge variant="outline">v0.4.0 · Task 06</Badge>
           <ThemeToggle />
         </div>
       </header>

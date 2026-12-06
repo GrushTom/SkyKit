@@ -1,7 +1,7 @@
 {
   "name": "@mcsky/desktop",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -34,6 +34,7 @@
     "react-resizable-panels": "^2.1.7",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
+    "three": "^0.187.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -42,6 +43,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^5.1.0",
     "eslint": "^9.38.0",
     "eslint-plugin-react-hooks": "^7.0.0",

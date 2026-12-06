@@ -381,7 +381,7 @@ python -m pytest python-backend/tests -q
 
 ## 开发者：桌面端（Tauri 2 + React，迁移进行中）
 
-迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好桌面外壳与前端工作区（Task 02），并完成 Tauri 端对 Python Sidecar 的进程管理、请求/进度/取消/关闭桥接（Task 03）。
+迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好桌面外壳与前端工作区（Task 02），完成 Tauri 端对 Python Sidecar 的进程管理、请求/进度/取消/关闭桥接（Task 03），并落地了基于 Tailwind CSS 4 + shadcn/ui 风格的共享设计系统与基础组件库（Task 04）。
 
 前置工具链（仅桌面端开发需要，打包旧版 EXE 不需要）：
 
@@ -399,7 +399,10 @@ pnpm tauri build --no-bundle    # 编译 Rust 桌面程序（不生成安装包�
 
 目录与职责：
 
-- `apps/desktop/src/`：React + TypeScript 前端（当前为健康状态页，后续替换为工作区界面）
+- `apps/desktop/src/`：React + TypeScript 前端（运行状态页 + 组件库展示页）
+- `apps/desktop/src/components/ui/`：共享 UI 基础组件（按钮、输入、对话框等，见 Task 04）
+- `apps/desktop/src/components/theme-provider.tsx`：深/浅主题切换与持久化
+- `apps/desktop/src/styles.css`：唯一样式入口与设计 token（禁止在组件里硬编码颜色/间距）
 - `apps/desktop/src-tauri/`：Tauri 2 桌面外壳（Rust 只做桌面集成与进程编排，不承载图像算法）
 - `python-backend/`：无 Qt 的 Python Core 与 JSON Lines 协议（见上一节）
 
@@ -411,6 +414,14 @@ pnpm tauri build --no-bundle    # 编译 Rust 桌面程序（不生成安装包�
 - 前端只调用 Tauri 命令与事件，不直接接触 Python：`health`、`backend_status`、`backend_start`、`backend_restart`、`backend_stop`、`backend_request(method, params?, timeoutMs?)`、`cancel_task(taskId)`。
 - 事件通道：`backend://status`（进程状态）、`backend://event`（协议进度）、`backend://log`（stderr 日志）、`backend://malformed`（无法解析的协议行，不会中断流）。状态页会显示后端版本、协议版本、PID、可用方法数与最近进度。
 - 关闭窗口时先发送协议 `shutdown` 并等待退出，超时才强制结束；已实测不会留下孤儿 Python 进程。若后端异常退出，状态变为 `crashed`，可点击「重启后端」恢复。
+
+### 设计系统与组件库（Task 04）
+
+- 样式入口唯一：`apps/desktop/src/styles.css` 用 Tailwind CSS 4 的 `@theme inline` 把语义 token 映射为工具类，深色（`.dark`）与浅色两套值；组件与页面只允许使用 token 工具类（如 `bg-card`、`text-muted-foreground`），禁止内联样式与硬编码色值。
+- 已实现组件：Button（6 变体 × 3 尺寸 + loading/disabled）、Input、Textarea、Label、Badge、Card（Header/Title/Description/Content/Footer）、Checkbox、Switch、Select、Tabs、Dialog、Popover、Tooltip、Toast、Progress、Separator、Skeleton、Resizable。
+- 主题：`ThemeProvider` + `ThemeToggle`，支持深/浅/跟随系统，写入 `localStorage("mcsky-theme")`，首帧前由 `index.html` 内联脚本恢复，避免闪白。
+- 组件库展示页：应用顶部「组件库」标签，覆盖颜色 token、排版层级、按钮各状态、输入与选择控件、标签页、徽章、覆盖层、进度与可调整面板；键盘方向键可在标签间切换。
+- 对比度：关键正文组合均 ≥ 4.5:1（深色 foreground/background 17.45:1；浅色 17.06:1；muted 前景 7.48:1 / 4.55:1），校验方法与结果见 `reports/refactor/task-04-report.md`。
 
 阶段报告与任务清单见 `reports/refactor/` 与 `tasks/refactor/`。
 

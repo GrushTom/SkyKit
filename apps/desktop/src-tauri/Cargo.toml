@@ -1,6 +1,6 @@
 [package]
 name = "mcsky-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "MC 天空材质包工具 — Tauri 2 桌面外壳"
 authors = ["GrushTom"]
 edition = "2021"
@@ -25,3 +25,4 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+

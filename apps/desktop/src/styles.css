@@ -1,180 +1,195 @@
-/* Task 02 占位样式：仅用于验证外壳可运行。正式设计系统在 Task 04 落地。 */
+@import "tailwindcss";
+
+/*
+ * 设计 Token（Task 04）
+ *
+ * 来源：旧 Qt 应用的 `src/ui/theme/tokens.py`，命名沿用 shadcn/ui 的语义变量。
+ * 所有组件与页面只能通过这里的 token 或 Tailwind 主题工具类取色，禁止硬编码。
+ */
+
+@custom-variant dark (&:is(.dark *));
+
 :root {
+  color-scheme: light;
+
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #0f172a;
+  --primary-foreground: #f8fafc;
+  --primary-hover: #1e293b;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --secondary-hover: #e2e8f0;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #e2e8f0;
+  --accent-foreground: #0f172a;
+  --destructive: #b91c1c;
+  --destructive-foreground: #fef2f2;
+  --destructive-hover: #991b1b;
+  --success: #15803d;
+  --warning: #b45309;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --input: #ffffff;
+  --input-foreground: #0f172a;
+  --ring: #0ea5e9;
+  --overlay: rgba(15, 23, 42, 0.35);
+  --shadow: rgba(15, 23, 42, 0.12);
+
+  /* 尺寸与动效 Token */
+  --radius: 8px;
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --motion-slow: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.dark {
   color-scheme: dark;
-  --bg: #0b0f17;
-  --panel: #111827;
+
+  --background: #0b0f17;
+  --foreground: #f4f4f5;
+  --card: #111827;
+  --card-foreground: #f4f4f5;
+  --popover: #161d2b;
+  --popover-foreground: #f4f4f5;
+  --primary: #e4e4e7;
+  --primary-foreground: #0b0f17;
+  --primary-hover: #fafafa;
+  --secondary: #1b2432;
+  --secondary-foreground: #e4e4e7;
+  --secondary-hover: #232e40;
+  --muted: #1a2230;
+  --muted-foreground: #94a3b8;
+  --accent: #223047;
+  --accent-foreground: #f4f4f5;
+  --destructive: #ef4444;
+  --destructive-foreground: #fef2f2;
+  --destructive-hover: #dc2626;
+  --success: #22c55e;
+  --warning: #f59e0b;
   --border: #243041;
-  --text: #e5e7eb;
-  --muted: #94a3b8;
-  --accent: #38bdf8;
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  font-family: "Microsoft YaHei UI", "Segoe UI", "PingFang SC", sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
+  --border-strong: #334155;
+  --input: #0f1622;
+  --input-foreground: #f4f4f5;
+  --ring: #38bdf8;
+  --overlay: rgba(0, 0, 0, 0.55);
+  --shadow: rgba(0, 0, 0, 0.45);
 }
 
-* {
-  box-sizing: border-box;
+/* 把 token 映射为 Tailwind 主题工具类：bg-background / text-foreground / border-border … */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-input-foreground: var(--input-foreground);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 8px);
+
+  --font-sans: "Microsoft YaHei UI", "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+
+  /* 字号：11 / 12 / 13 / 15 / 18 / 22 px */
+  --text-xs: 0.6875rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.75rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.8125rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 0.9375rem;
+  --text-lg--line-height: 1.375rem;
+  --text-xl: 1.125rem;
+  --text-xl--line-height: 1.5rem;
+  --text-2xl: 1.375rem;
+  --text-2xl--line-height: 1.75rem;
+
+  --shadow-card: 0 1px 2px var(--shadow);
+  --shadow-popover: 0 8px 24px var(--shadow);
+
+  --animate-fade-in: fade-in var(--motion-base) var(--ease-standard);
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--ring) 32%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
 
-body {
-  background: var(--bg);
-  color: var(--text);
-}
-
-.shell {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 32px 24px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.topbar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-}
-
-h2 {
-  margin: 0 0 12px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.subtitle {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.badge {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 12px;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.badge.ok {
-  border-color: var(--ok);
-  color: var(--ok);
-}
-
-.badge.warn {
-  border-color: var(--warn);
-  color: var(--warn);
-}
-
-.panel {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
-}
-
-.muted-panel ul {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--muted);
-}
-
-.muted-panel li + li {
-  margin-top: 6px;
-}
-
-.status-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-  margin: 0 0 16px;
-}
-
-.status-grid dt {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.status-grid dd {
-  margin: 4px 0 0;
-  font-size: 14px;
-}
-
-.message {
-  margin: 0 0 16px;
-  color: var(--muted);
-  word-break: break-all;
-}
-
-.badge.danger {
-  border-color: #f87171;
-  color: #f87171;
-}
-
-.badge.muted {
-  color: var(--muted);
-}
-
-.warn-text {
-  color: var(--warn);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.logs {
-  margin: 0;
-  padding: 12px;
-  max-height: 180px;
-  overflow: auto;
-  background: #0b0f17;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.actions button {
-  background: var(--text);
-  color: #0b0f17;
-  border: 0;
-  border-radius: 8px;
-  padding: 8px 16px;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.actions button:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-.actions button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }

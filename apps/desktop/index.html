@@ -1,10 +1,26 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <title>MC 天空材质包工具</title>
+    <script>
+      // 在首帧前恢复主题，避免深色界面闪白。
+      (function () {
+        try {
+          var stored = window.localStorage.getItem("mcsky-theme");
+          var theme = stored === "light" || stored === "dark" || stored === "system" ? stored : "dark";
+          var dark =
+            theme === "dark" ||
+            (theme === "system" && !window.matchMedia("(prefers-color-scheme: light)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+        } catch (error) {
+          document.documentElement.classList.add("dark");
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -170,7 +170,7 @@ export const DEFAULT_PACK: PackSettingsState = {
   exportSkyPng: true,
 };
 
-export type TaskKind = "convert" | "build";
+export type TaskKind = "convert" | "build" | "adjust" | "export";
 export type TaskStatus = "idle" | "running" | "success" | "error";
 
 export interface TaskState {
@@ -264,4 +264,24 @@ export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
   return "发生未知错误";
+}
+
+export interface CtsFaceFile {
+  name: string;
+  path: string;
+}
+
+export interface CtsExportInfo {
+  source: string;
+  output_dir: string;
+  source_stem: string;
+  faces: CtsFaceFile[];
+}
+
+export interface AdjustInfo {
+  source: string;
+  output: string;
+  width: number;
+  height: number;
+  mode: string;
 }

@@ -2,6 +2,7 @@ import {
   CircleHelp,
   Download,
   ImagePlus,
+  Scissors,
   PanelLeft,
   PanelRight,
   Loader2,
@@ -16,10 +17,13 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useState } from "react";
 
 import { useWorkspaceStore } from "../store";
 
+import { ImageAdjustDialog } from "./ImageAdjustDialog";
 export function ActionBar(): React.JSX.Element {
+  const [adjustOpen, setAdjustOpen] = useState(false);
   const imagePath = useWorkspaceStore((state) => state.imagePath);
   const inspect = useWorkspaceStore((state) => state.inspect);
   const imageLoading = useWorkspaceStore((state) => state.imageLoading);
@@ -115,6 +119,18 @@ export function ActionBar(): React.JSX.Element {
 
       <Button
         size="sm"
+        variant="outline"
+        onClick={() => {
+          setAdjustOpen(true);
+        }}
+        disabled={!imagePath || busy}
+      >
+        <Scissors className="size-4" aria-hidden="true" />
+        调整图片
+      </Button>
+
+      <Button
+        size="sm"
         onClick={() => {
           void buildPack();
         }}
@@ -147,6 +163,8 @@ export function ActionBar(): React.JSX.Element {
           </Button>
         </>
       ) : null}
+
+      <ImageAdjustDialog open={adjustOpen} onOpenChange={setAdjustOpen} />
 
       <div className="ml-auto flex items-center gap-1">
         <Tooltip label={visible.left ? "隐藏左侧面板" : "显示左侧面板"}>
@@ -199,5 +217,7 @@ export function ActionBar(): React.JSX.Element {
 function taskKindLabel(kind: string | null): string {
   if (kind === "convert") return "转换";
   if (kind === "build") return "打包";
+  if (kind === "adjust") return "图片调整";
+  if (kind === "export") return "导出";
   return "";
 }

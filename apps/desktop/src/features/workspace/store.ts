@@ -13,6 +13,8 @@ import {
   toAssetUrl,
 } from "@/lib/backend";
 
+import { aspectForKind, targetSizeFor, type CropBox } from "./geometry";
+
 import {
   createTaskId,
   DEFAULT_LAYOUT,
@@ -24,7 +26,9 @@ import {
   IMAGE_KINDS,
   isSupportedImagePath,
   packFormatFor,
+  type AdjustInfo,
   type ConvertInfo,
+  type CtsExportInfo,
   type FaceSize,
   type ImageKindValue,
   type InspectInfo,
@@ -59,6 +63,9 @@ interface WorkspaceState {
   plan: PackPlanInfo | null;
   planError: string | null;
   build: PackBuildInfo | null;
+  ctsExport: CtsExportInfo | null;
+  originalPath: string | null;
+  adjusted: boolean;
 
   task: TaskState;
   layout: LayoutState;
@@ -67,7 +74,7 @@ interface WorkspaceState {
 
   initialize: () => Promise<void>;
   importFromDialog: () => Promise<void>;
-  importPath: (path: string) => Promise<void>;
+  importPath: (path: string, options?: { adjusted?: boolean }) => Promise<void>;
   clearImage: () => void;
   convertImage: () => Promise<void>;
   planPack: () => Promise<void>;
@@ -75,6 +82,10 @@ interface WorkspaceState {
   cancelTask: () => Promise<void>;
   pickOutputDir: () => Promise<void>;
   reveal: (path: string) => Promise<void>;
+  applyCrop: (box: CropBox) => Promise<void>;
+  applyStretch: () => Promise<void>;
+  restoreOriginal: () => Promise<void>;
+  exportCtsFaces: () => Promise<void>;
   setKind: (kind: ImageKindValue) => void;
   setFaceSize: (faceSize: FaceSize) => void;
   setSky: (patch: Partial<SkySettings>) => void;
@@ -199,6 +210,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       plan: null,
       planError: null,
       build: null,
+      ctsExport: null,
+      originalPath: null,
+      adjusted: false,
 
       task: IDLE_TASK,
       layout: DEFAULT_LAYOUT,
@@ -232,7 +246,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
       },
 
-      importPath: async (path: string) => {
+      importPath: async (path: string, options?: { adjusted?: boolean }) => {
         if (!isSupportedImagePath(path)) {
           set({
             task: taskError(null, `不支持的图片格式：${path}（支持 PNG / JPG / JPEG / WebP）`),
@@ -251,6 +265,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             inspect,
             kind,
             imageLoading: false,
+            originalPath: options?.adjusted === true ? (get().originalPath ?? path) : path,
+            adjusted: options?.adjusted === true,
+            ctsExport: null,
             convert: null,
             skyUrl: null,
             faceUrls: {},
@@ -282,6 +299,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           imagePath: null,
           imageUrl: null,
           inspect: null,
+          originalPath: null,
+          adjusted: false,
+          ctsExport: null,
           convert: null,
           skyUrl: null,
           faceUrls: {},
@@ -350,6 +370,143 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           void get().planPack();
         } catch (error) {
           set({ task: taskError("convert", `转换失败：${errorMessage(error)}`) });
+        }
+      },
+
+      applyCrop: async (box: CropBox) => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ task: taskError("adjust", "请先导入图片") });
+          return;
+        }
+        const workDir = state.workDir;
+        if (!workDir) {
+          set({ task: taskError("adjust", "工作目录尚未就绪，请稍后重试") });
+          return;
+        }
+        const aspect = aspectForKind(state.kind);
+        const target = targetSizeFor(aspect, state.faceSize);
+        const stem = sourceStem(state.imagePath);
+        const taskId = createTaskId("adjust");
+        set({ task: runningTask("adjust", taskId, "正在裁剪图片…") });
+        try {
+          const adjust = await requestResult<AdjustInfo>(
+            "adjust_image",
+            {
+              path: state.imagePath,
+              output: `${workDir}\\adjusted\\${stem}_crop.png`,
+              mode: "crop",
+              box: [
+                Math.round(box.x),
+                Math.round(box.y),
+                Math.round(box.x + box.width),
+                Math.round(box.y + box.height),
+              ],
+              target_width: target.width,
+              target_height: target.height,
+              allow_upscale: false,
+            },
+            { taskId },
+          );
+          await get().importPath(adjust.output, { adjusted: true });
+          set({
+            task: taskSuccess(
+              "adjust",
+              `图片已裁剪为 ${String(adjust.width)}×${String(adjust.height)}，可随时恢复原图`,
+            ),
+            lastAction: "已应用框选裁剪，并可随时恢复原图",
+          });
+        } catch (error) {
+          set({ task: taskError("adjust", `裁剪失败：${errorMessage(error)}`) });
+        }
+      },
+
+      applyStretch: async () => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ task: taskError("adjust", "请先导入图片") });
+          return;
+        }
+        const workDir = state.workDir;
+        if (!workDir) {
+          set({ task: taskError("adjust", "工作目录尚未就绪，请稍后重试") });
+          return;
+        }
+        const aspect = aspectForKind(state.kind);
+        const target = targetSizeFor(aspect, state.faceSize);
+        const stem = sourceStem(state.imagePath);
+        const taskId = createTaskId("adjust");
+        set({ task: runningTask("adjust", taskId, "正在缩放图片…") });
+        try {
+          const adjust = await requestResult<AdjustInfo>(
+            "adjust_image",
+            {
+              path: state.imagePath,
+              output: `${workDir}\\adjusted\\${stem}_stretch.png`,
+              mode: "stretch",
+              target_width: target.width,
+              target_height: target.height,
+              allow_upscale: true,
+            },
+            { taskId },
+          );
+          await get().importPath(adjust.output, { adjusted: true });
+          set({
+            task: taskSuccess(
+              "adjust",
+              `图片已缩放为 ${String(adjust.width)}×${String(adjust.height)}，可随时恢复原图`,
+            ),
+            lastAction: "已一键缩放整张图片，并可随时恢复原图",
+          });
+        } catch (error) {
+          set({ task: taskError("adjust", `缩放失败：${errorMessage(error)}`) });
+        }
+      },
+
+      restoreOriginal: async () => {
+        const original = get().originalPath;
+        if (!original) {
+          set({ task: taskError("adjust", "当前图片就是原图，无需恢复") });
+          return;
+        }
+        await get().importPath(original, { adjusted: false });
+        set({
+          task: taskSuccess("adjust", "已恢复原图"),
+          lastAction: "已恢复原图",
+        });
+      },
+
+      exportCtsFaces: async () => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ task: taskError("export", "请先导入图片") });
+          return;
+        }
+        if (!state.pack.outputDir) {
+          set({ task: taskError("export", "请先选择输出目录") });
+          return;
+        }
+        const stem = sourceStem(state.originalPath ?? state.imagePath);
+        const taskId = createTaskId("export");
+        set({ task: runningTask("export", taskId, "正在导出 CTS 六面图…") });
+        try {
+          const params: Record<string, unknown> = {
+            path: state.imagePath,
+            output_dir: `${state.pack.outputDir}\\cts`,
+            face_size: state.faceSize,
+            source_stem: stem,
+          };
+          if (state.kind !== "auto") params.kind = state.kind;
+          const result = await requestResult<CtsExportInfo>("export_faces", params, {
+            taskId,
+          });
+          set({
+            ctsExport: result,
+            task: taskSuccess("export", `已导出 ${String(result.faces.length)} 个 CTS 六面图`),
+            lastAction: `CTS 六面图已导出到 ${result.output_dir}`,
+          });
+        } catch (error) {
+          set({ task: taskError("export", `导出失败：${errorMessage(error)}`) });
         }
       },
 

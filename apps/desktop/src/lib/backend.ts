@@ -188,6 +188,15 @@ export async function prepareWorkDir(): Promise<string> {
 }
 
 /** 在系统文件管理器中定位文件/目录。 */
+/** 使用系统默认浏览器打开经过白名单校验的项目链接。 */
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invokeCommand<undefined>("open_external_url", { url });
+}
+
 export async function revealPath(path: string): Promise<void> {
   if (!isTauriRuntime()) {
     throw new Error("浏览器预览模式无法打开文件管理器");

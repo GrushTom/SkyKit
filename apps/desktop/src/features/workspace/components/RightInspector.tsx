@@ -31,6 +31,7 @@ export function RightInspector(): React.JSX.Element {
   const plan = useWorkspaceStore((state) => state.plan);
   const planError = useWorkspaceStore((state) => state.planError);
   const build = useWorkspaceStore((state) => state.build);
+  const ctsExport = useWorkspaceStore((state) => state.ctsExport);
   const sky = useWorkspaceStore((state) => state.sky);
   const pack = useWorkspaceStore((state) => state.pack);
   const task = useWorkspaceStore((state) => state.task);
@@ -39,6 +40,7 @@ export function RightInspector(): React.JSX.Element {
   const setPack = useWorkspaceStore((state) => state.setPack);
   const planPack = useWorkspaceStore((state) => state.planPack);
   const buildPack = useWorkspaceStore((state) => state.buildPack);
+  const exportCtsFaces = useWorkspaceStore((state) => state.exportCtsFaces);
   const pickOutputDir = useWorkspaceStore((state) => state.pickOutputDir);
   const reveal = useWorkspaceStore((state) => state.reveal);
 
@@ -393,6 +395,51 @@ export function RightInspector(): React.JSX.Element {
             ) : (
               <EmptyHint text="尚未生成资源包。生成后可在这里查看路径与校验信息。" />
             )}
+
+            <Separator />
+
+            <div className="space-y-2 rounded-md border border-border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-medium">CTS 六面图</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    按 bottom / top / back / left / front / right 命名导出为
+                    <span className="break-all"> 输出目录\cts\源文件名_方位名.png</span>
+                  </p>
+                </div>
+                <Badge variant="outline">CubeTheSphere</Badge>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full"
+                onClick={() => {
+                  void exportCtsFaces();
+                }}
+                disabled={!imagePath || !pack.outputDir || busy}
+              >
+                <Download className="size-4" aria-hidden="true" />
+                按 CTS 方位导出六面
+              </Button>
+              {ctsExport ? (
+                <ul className="space-y-0.5 text-[11px] text-muted-foreground">
+                  {ctsExport.faces.map((face) => (
+                    <li key={face.path} className="flex items-center justify-between gap-2">
+                      <span className="truncate">{face.path.split(/[\\/]/).pop()}</span>
+                      <button
+                        type="button"
+                        className="text-ring underline-offset-2 hover:underline"
+                        onClick={() => {
+                          void reveal(face.path);
+                        }}
+                      >
+                        定位
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           </TabsContent>
         </div>
       </Tabs>

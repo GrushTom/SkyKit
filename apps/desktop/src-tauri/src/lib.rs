@@ -208,6 +208,34 @@ fn reveal_path(path: String) -> Result<(), String> {
     }
 }
 
+/// 允许打开的项目外链白名单元数据（只允许这些地址，杜绝任意 URL 注入）。
+const EXTERNAL_LINKS: &[&str] = &[
+    "https://github.com/GrushTom/mcSkyOverlayMaker",
+    "https://qm.qq.com/q/P1frZn0QUg",
+    "https://blog.grushtom.com/",
+    "https://space.bilibili.com/306384186",
+];
+
+/// 用系统默认浏览器打开白名单内的项目链接。
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !EXTERNAL_LINKS.contains(&url.as_str()) {
+        return Err("不允许打开该链接".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("打开链接失败：{err}"))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("当前平台暂不支持打开外部链接".to_string())
+    }
+}
+
 #[tauri::command]
 async fn cancel_task(
     manager: State<'_, Arc<BackendManager>>,
@@ -248,7 +276,8 @@ pub fn run() {
             cancel_task,
             prepare_work_dir,
             allow_asset_path,
-            reveal_path
+            reveal_path,
+            open_external_url
         ])
         .build(tauri::generate_context!())
         .expect("Tauri 应用启动失败")

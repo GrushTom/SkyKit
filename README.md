@@ -381,7 +381,7 @@ python -m pytest python-backend/tests -q
 
 ## 开发者：桌面端（Tauri 2 + React，迁移进行中）
 
-迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好桌面外壳与前端工作区（Task 02），完成 Tauri 端对 Python Sidecar 的进程管理、请求/进度/取消/关闭桥接（Task 03），落地了基于 Tailwind CSS 4 + shadcn/ui 风格的共享设计系统与基础组件库（Task 04），并实现了可用的工作台界面：导入、转换、打包、进度/取消、检查器与布局持久化（Task 05）。
+迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好桌面外壳与前端工作区（Task 02），完成 Tauri 端对 Python Sidecar 的进程管理、请求/进度/取消/关闭桥接（Task 03），落地了基于 Tailwind CSS 4 + shadcn/ui 风格的共享设计系统与基础组件库（Task 04），并实现了可用的工作台界面：导入、转换、打包、进度/取消、检查器与布局持久化（Task 05），把 Three.js 实时预览迁移到 React（Task 06），并补齐图片调整、CTS 六面导出、顶部项目链接与 1.8.9 旧布局验证（Task 07）。
 
 前置工具链（仅桌面端开发需要，打包旧版 EXE 不需要）：
 
@@ -442,6 +442,14 @@ pnpm tauri build --no-bundle    # 编译 Rust 桌面程序（不生成安装包�
 - 渲染契约与旧版预览完全一致：六面顺序 `bottom/top/east/south/west/north`、六面基向量与 `src/core/cubemap.py` 相同、纹理不翻转（`flipY=false`）、sRGB 输出；这些约定不属于可自由调整的视觉细节，修改会影响游戏内朝向。
 - 实现：渲染器在 `apps/desktop/src/lib/sky-preview.ts`（与框架无关），React 只在 `SkyPreviewCanvas` 中管理创建/更新/销毁；Three.js（`three@0.187`）通过动态 import 按需加载，不进入首屏包。卸载时会释放纹理、材质、几何体、渲染器、动画帧、`ResizeObserver` 与事件监听。
 - WebGL 不可用时显示中文提示，2D 视图仍可查看结果；上下文丢失会停止渲染并提示重新转换或切换视图。
+
+### 工作台功能全等（Task 07）
+
+- 图片调整：工具栏「调整图片」打开对话框，按 **原图像素尺寸（1:1）** 在可滚动视图中查看；选框锁定当前图片类型要求的比例（2:1 或 3:2），支持拖动新建 / 拖动移动 / 四角缩放，以及「最大居中框选」「一键裁剪」「一键缩放（整图拉伸）」「恢复原图」。结果写入应用工作目录的 `adjusted/` 子目录并重新导入，源文件不会被覆盖。
+- CTS 六面导出：右侧「导出」标签内的「CTS 六面图」区块，按 `bottom / top / back / left / front / right` 命名导出到 `输出目录\cts\{源文件名}_{方位名}.png`，可在列表中逐个定位文件。
+- 顶部项目链接：信息栏提供 GitHub / QQ 群 / 博客 / B 站四个图标按钮。Tauri 侧 `open_external_url` 命令只接受这四个白名单地址，通过系统默认浏览器打开，不开放 Shell 权限。
+- 1.8.9 旧布局：MC 版本选择 `1.8.9` 后，资源包输出为 `assets/minecraft/mcpatcher/sky/world0/sky1.png|sky1.properties`、`pack_format=1`；已在新工作台端到端验证。
+- 兼容性回归：新工作台的转换输出与后端 CLI 在相同输入/参数下逐字节一致（`sky.png` 与六个 `cubemap/*.png` 的 SHA-256 相同）；本阶段验证记录见 `reports/refactor/task-07-report.md`。
 
 阶段报告与任务清单见 `reports/refactor/` 与 `tasks/refactor/`。
 

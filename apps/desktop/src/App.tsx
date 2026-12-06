@@ -1,7 +1,10 @@
-import { Cloud } from "lucide-react";
+import { Cloud, Code, Globe, MessageCircle, Play } from "lucide-react";
 import { useState } from "react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
+import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
+import { openExternalUrl } from "@/lib/backend";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WorkspacePage } from "@/features/workspace/WorkspacePage";
@@ -9,6 +12,13 @@ import { ShowcasePage } from "@/pages/showcase-page";
 import { StatusPage } from "@/pages/status-page";
 
 type PageKey = "workspace" | "status" | "showcase";
+
+const EXTERNAL_LINKS = [
+  { label: "GitHub 仓库", url: "https://github.com/GrushTom/mcSkyOverlayMaker", icon: Code },
+  { label: "QQ 群", url: "https://qm.qq.com/q/P1frZn0QUg", icon: MessageCircle },
+  { label: "博客", url: "https://blog.grushtom.com/", icon: Globe },
+  { label: "B 站", url: "https://space.bilibili.com/306384186", icon: Play },
+] as const;
 
 function isPageKey(value: string): value is PageKey {
   return value === "workspace" || value === "status" || value === "showcase";
@@ -49,7 +59,22 @@ export default function App(): React.JSX.Element {
         </TabsList>
 
         <div className="ml-auto flex items-center gap-2">
-          <Badge variant="outline">v0.4.0 · Task 06</Badge>
+          {EXTERNAL_LINKS.map((link) => (
+            <Tooltip key={link.url} label={link.label}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={link.label}
+                className="size-8"
+                onClick={() => {
+                  void openExternalUrl(link.url);
+                }}
+              >
+                <link.icon className="size-4" aria-hidden="true" />
+              </Button>
+            </Tooltip>
+          ))}
+          <Badge variant="outline">v0.5.0 · Task 07</Badge>
           <ThemeToggle />
         </div>
       </header>

@@ -12,13 +12,13 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageChops, ImageStat
 
-from models.settings import (
+from ..models.settings import (
     FACE_SIZES,
     IMAGE_KIND_LABELS_ZH,
     ImageKind,
 )
-from core.image_loader import LoadedImage
-from utils.image_utils import ImageError
+from .image_loader import LoadedImage
+from ..utils.image_utils import ImageError
 
 #: 2:1 全景图判定容差（相对误差）
 EQUIRECTANGULAR_TOLERANCE = 0.05

@@ -32,8 +32,8 @@ from typing import Callable
 
 from PIL import Image
 
-from core.optifine_converter import sky_properties_text
-from models.settings import (
+from .optifine_converter import sky_properties_text
+from ..models.settings import (
     CTS_FACE_FOR_NAME,
     CTS_FACE_ORDER,
     FACE_LABELS_ZH,
@@ -43,8 +43,8 @@ from models.settings import (
     PackSettings,
     pack_layout_for,
 )
-from utils.image_utils import ImageError, ensure_rgb, human_size, save_png
-from utils.validation import (
+from ..utils.image_utils import ImageError, ensure_rgb, human_size, save_png
+from ..utils.validation import (
     sanitize_file_stem,
     sanitize_pack_name,
     validate_faces_dict,
@@ -457,7 +457,7 @@ def _check_faces(faces: dict[str, Image.Image], face_size: int) -> None:
 
 
 def _compose_checked(faces: dict[str, Image.Image], face_size: int) -> Image.Image:
-    from core.cubemap import compose_sky_texture
+    from .cubemap import compose_sky_texture
 
     return compose_sky_texture(faces, face_size)
 

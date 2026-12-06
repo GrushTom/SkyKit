@@ -25,17 +25,17 @@ from typing import Callable, Iterable
 import numpy as np
 from PIL import Image
 
-from core.cubemap import (
+from .cubemap import (
     CUBE_BASIS,
     SeamReport,
     check_seams,
     compose_sky_texture,
     split_sky_texture,
 )
-from core.equirectangular import equirect_to_faces, pick_supersample
-from core.image_detector import DetectionResult, detect_image
-from core.image_loader import LoadedImage, load_pil
-from models.settings import (
+from .equirectangular import equirect_to_faces, pick_supersample
+from .image_detector import DetectionResult, detect_image
+from .image_loader import LoadedImage, load_pil
+from ..models.settings import (
     FACE_LABELS_ZH,
     FACE_ORDER,
     SKY_GRID_COLS,
@@ -44,7 +44,7 @@ from models.settings import (
     PackSettings,
     SkyProperties,
 )
-from utils.image_utils import (
+from ..utils.image_utils import (
     ImageError,
     ensure_rgb,
     fit_square,
@@ -53,7 +53,7 @@ from utils.image_utils import (
     split_grid,
     to_numpy_rgb,
 )
-from utils.validation import validate_faces_dict
+from ..utils.validation import validate_faces_dict
 
 ProgressCallback = Callable[[int, str], None]
 

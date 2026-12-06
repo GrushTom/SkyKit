@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageFile, ImageOps, UnidentifiedImageError
 
-from utils.image_utils import (
+from ..utils.image_utils import (
     SUPPORTED_IMAGE_EXTS,
     ImageError,
     ensure_rgb,

@@ -47,7 +47,8 @@ dev = [
 packages = []
 
 [tool.pytest.ini_options]
-# 测试统一放在 tests/ 下；同时把 src 与仓库根目录加入 sys.path，
-# 以便测试既可按 `from core import ...`（src 布局）导入，也可按 `from sky_pack import ...` 导入。
-testpaths = ["tests"]
-pythonpath = ["src", "."]
+# 旧 GUI 测试在 tests/，Python Core 的后端测试在 python-backend/tests/。
+# sys.path 同时包含两个源码根：sky_backend（权威实现）与 src（旧 GUI + 兼容层）。
+testpaths = ["tests", "python-backend/tests"]
+pythonpath = ["python-backend/src", "src", "."]
+

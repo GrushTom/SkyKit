@@ -14,9 +14,9 @@ from typing import Callable
 import numpy as np
 from PIL import Image
 
-from core.cubemap import face_directions
-from models.settings import FACE_LABELS_ZH, FACE_ORDER
-from utils.image_utils import (
+from .cubemap import face_directions
+from ..models.settings import FACE_LABELS_ZH, FACE_ORDER
+from ..utils.image_utils import (
     ImageError,
     ensure_rgb,
     from_numpy_rgb,

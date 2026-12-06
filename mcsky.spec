@@ -28,6 +28,9 @@ except NameError:
 
 SRC_DIR = SPEC_DIR / "src"
 ENTRY_SCRIPT = SRC_DIR / "main.py"
+# Python Core 已迁出到独立后端包（sky_backend），旧 GUI 经 src/core 等兼容层导入它，
+# 因此打包时同样需要把这个源码根加入 pathex。
+BACKEND_SRC_DIR = SPEC_DIR / "python-backend" / "src"
 
 # ---------------------------------------------------------------------------
 # 随包资源：assets/preview 下的预览页面，以及可选的 assets/icons
@@ -108,7 +111,7 @@ excludes = [
 
 a = Analysis(
     [str(ENTRY_SCRIPT)],
-    pathex=[str(SRC_DIR), str(SPEC_DIR)],
+    pathex=[str(SRC_DIR), str(BACKEND_SRC_DIR), str(SPEC_DIR)],
     binaries=[],
     datas=datas,
     hiddenimports=hiddenimports,

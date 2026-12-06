@@ -10,8 +10,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
+# Python Core 已迁至 python-backend/src/sky_backend；src/core 等目录是兼容层，
+# 内部会转发到 sky_backend，所以两个源码根都要在 sys.path 中。
+BACKEND_SRC = ROOT / "python-backend" / "src"
+for _path in (str(BACKEND_SRC), str(SRC)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
 
 from PIL import Image  # noqa: E402  (必须在 sys.path 调整之后)
 

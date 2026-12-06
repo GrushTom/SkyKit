@@ -45,7 +45,7 @@
 
 ## 安装
 
-在项目根目录（`D:\Demo\py\MCPack\mcSkyPack`）执行：
+在项目根目录执行：
 
 ```powershell
 python -m venv .venv
@@ -69,7 +69,7 @@ python src/main.py
 
 - 程序内部会处理导入路径（把 `src` 加入模块搜索路径），正常情况下**不需要**手动设置 `PYTHONPATH`。
 - 如果在其他目录启动，请使用虚拟环境解释器的完整路径，例如：
-  `D:\Demo\py\MCPack\mcSkyPack\.venv\Scripts\python.exe D:\Demo\py\MCPack\mcSkyPack\src\main.py`
+  `<项目根>\.venv\Scripts\python.exe <项目根>\src\main.py`
 - 首次启动 QtWebEngine 可能会初始化缓存，稍慢属正常现象。
 
 ## 使用流程
@@ -343,13 +343,41 @@ mcSkyPack/
 安装测试依赖后，在项目根目录执行：
 
 ```powershell
-python -m pytest tests -q
+python -m pytest -q
 ```
 
+- 根目录命令会同时运行旧 PySide6 UI/Core 测试（`tests/`）与迁移后的无 Qt 后端测试（`python-backend/tests/`）；当前共 129 个用例。
 - 测试使用**程序自动生成的图片**（纯色、唯一像素色块等），不依赖任何用户素材。
 - 覆盖点包括：图片读取与类型识别、全景图 → 六面转换、六面尺寸一致性与方向、Minecraft 天空布局、`pack.mcmeta` / `sky0.properties` 内容、ZIP 内路径与可解压性、1.8.9 旧版布局与 `pack_format`、图片调整的目标比例/框选裁剪/一键缩放。
 - 具体用例数量与耗时因开发进度而异，以实际运行输出为准，README 不写死数字。
 - 若提示找不到 pytest：`pip install -r requirements-dev.txt`。
+
+## 开发者：Python Core 与命令行（迁移进行中）
+
+业务算法已抽取到无 Qt 的 `python-backend/`（`Tauri 2 + React + TypeScript + Python Core` 迁移的第一阶段），旧界面通过 `src/core`、`src/models`、`src/utils` 的兼容 shim 继续工作。命令行入口可用于脚本化调用与排障：
+
+```powershell
+$env:PYTHONPATH = "python-backend/src"
+
+python -m sky_backend health
+python -m sky_backend inspect -i "D:\some\pano.png"
+python -m sky_backend convert -i "D:\some\pano.png" -o out\convert --face-size 1024
+python -m sky_backend plan    -i "D:\some\pano.png" -o out\packs --face-size 1024
+python -m sky_backend build   -i "D:\some\pano.png" -o out\packs --face-size 1024 --pack-name MySkyPack
+python -m sky_backend build   -i "D:\some\pano.png" -o out\packs --mc-version 1.8.9
+python -m sky_backend export-cts -i "D:\some\pano.png" -o out\cts --source-stem cloud1
+python -m sky_backend adjust  -i "D:\some\pano.png" -o out\crop.png --mode crop --box 0,0,1024,512
+```
+
+约定：stdout 只输出**单行 JSON**（`{"ok":true,"result":...}` 或 `{"ok":false,"error":{"code":...}}`），进度与日志写 stderr；业务错误退出码为 2。`python -m sky_backend --help` 可查看全部参数。
+
+无 Qt 证明与后端测试：
+
+```powershell
+python -m pytest python-backend/tests -q
+```
+
+> 迁移期间的模块位置：算法在 `python-backend/src/sky_backend/{core,models,utils}`，服务层在 `python-backend/src/sky_backend/services/`，命令行在 `python-backend/src/sky_backend/cli.py`；旧 UI 仍位于 `src/ui/`。阶段报告见 `reports/refactor/phase-1-report.md`。
 
 ## 打包 EXE
 

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from PIL import Image
 
-from models.settings import ImageKind
-from utils.image_utils import ImageError, ensure_rgb, resize_lanczos
+from ..models.settings import ImageKind
+from ..utils.image_utils import ImageError, ensure_rgb, resize_lanczos
 
 #: 360 度全景图（等距柱状投影）的目标宽高比
 ASPECT_EQUIRECTANGULAR = 2.0

@@ -25,14 +25,14 @@ from typing import Callable, Iterable, Sequence
 import numpy as np
 from PIL import Image
 
-from models.settings import (
+from ..models.settings import (
     FACE_LABELS_ZH,
     FACE_ORDER,
     FACE_SIZES,
     SKY_GRID_COLS,
     SKY_GRID_ROWS,
 )
-from utils.image_utils import (
+from ..utils.image_utils import (
     ImageError,
     compose_grid,
     ensure_rgb,

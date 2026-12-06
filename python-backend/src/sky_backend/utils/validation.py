@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from models.settings import FACE_ORDER, FACE_SIZES
+from ..models.settings import FACE_ORDER, FACE_SIZES
 
 #: 路径里允许的非法字符（Windows）
 _ILLEGAL_NAME_CHARS = '\\/:*?"<>|'

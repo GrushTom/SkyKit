@@ -11,10 +11,16 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-# 以 `python src/main.py` 方式运行时，把 src 目录加入模块搜索路径（打包后同样有效）。
+# 以 `python src/main.py` 方式运行时，把 src 目录与 Python Core 后端源码根加入模块搜索路径
+# （打包后同样有效）。Python Core 已迁至 python-backend/src/sky_backend，
+# 旧 GUI 通过 src/core 等兼容层导入，因此两个根都需要。
 SRC_DIR = Path(__file__).resolve().parent
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
+PROJECT_ROOT = SRC_DIR.parent
+BACKEND_SRC_DIR = PROJECT_ROOT / "python-backend" / "src"
+for _path in (str(BACKEND_SRC_DIR), str(SRC_DIR)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
 
 from ui.main_window import APP_TITLE, APP_VERSION, MainWindow, app_icon  # noqa: E402
 from ui.theme import ThemeManager  # noqa: E402

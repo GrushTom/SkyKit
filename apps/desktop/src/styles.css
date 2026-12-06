@@ -123,6 +123,41 @@ h2 {
   word-break: break-all;
 }
 
+.badge.danger {
+  border-color: #f87171;
+  color: #f87171;
+}
+
+.badge.muted {
+  color: var(--muted);
+}
+
+.warn-text {
+  color: var(--warn);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.logs {
+  margin: 0;
+  padding: 12px;
+  max-height: 180px;
+  overflow: auto;
+  background: #0b0f17;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
 .actions button {
   background: var(--text);
   color: #0b0f17;

@@ -381,7 +381,7 @@ python -m pytest python-backend/tests -q
 
 ## 开发者：桌面端（Tauri 2 + React，迁移进行中）
 
-迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好最小桌面外壳与前端工作区（Task 02），Python Sidecar 的进程管理与协议桥接在 Task 03 接入。
+迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好桌面外壳与前端工作区（Task 02），并完成 Tauri 端对 Python Sidecar 的进程管理、请求/进度/取消/关闭桥接（Task 03）。
 
 前置工具链（仅桌面端开发需要，打包旧版 EXE 不需要）：
 
@@ -403,7 +403,14 @@ pnpm tauri build --no-bundle    # 编译 Rust 桌面程序（不生成安装包�
 - `apps/desktop/src-tauri/`：Tauri 2 桌面外壳（Rust 只做桌面集成与进程编排，不承载图像算法）
 - `python-backend/`：无 Qt 的 Python Core 与 JSON Lines 协议（见上一节）
 
-安全配置：`apps/desktop/src-tauri/capabilities/default.json` 目前只授予 `core:default`，未开放宽泛的文件系统/Shell 权限；`tauri.conf.json` 设置了 CSP。后续接入 Sidecar 时只增加所需的最小权限。
+安全配置：`apps/desktop/src-tauri/capabilities/default.json` 目前只授予 `core:default`，未开放宽泛的文件系统/Shell 权限；`tauri.conf.json` 设置了 CSP。
+
+### Python Sidecar 桥接（Task 03）
+
+- 桌面端首次请求时懒启动一个长驻 Python 进程：`python -u -m sky_backend serve`，并在握手成功后才报告「已连接」。开发模式使用仓库 `.venv`（或 PATH 上的 `python`），自动注入 `PYTHONPATH=python-backend/src`；可用环境变量 `MCSKY_PROJECT_ROOT` 指定仓库根，`MCSKY_BACKEND_EXE` 预留给打包后的后端可执行文件（Task 08/09）。
+- 前端只调用 Tauri 命令与事件，不直接接触 Python：`health`、`backend_status`、`backend_start`、`backend_restart`、`backend_stop`、`backend_request(method, params?, timeoutMs?)`、`cancel_task(taskId)`。
+- 事件通道：`backend://status`（进程状态）、`backend://event`（协议进度）、`backend://log`（stderr 日志）、`backend://malformed`（无法解析的协议行，不会中断流）。状态页会显示后端版本、协议版本、PID、可用方法数与最近进度。
+- 关闭窗口时先发送协议 `shutdown` 并等待退出，超时才强制结束；已实测不会留下孤儿 Python 进程。若后端异常退出，状态变为 `crashed`，可点击「重启后端」恢复。
 
 阶段报告与任务清单见 `reports/refactor/` 与 `tasks/refactor/`。
 

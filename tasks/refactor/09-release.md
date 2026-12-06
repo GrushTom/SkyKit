@@ -38,3 +38,16 @@ A clean-environment install launches, processes a representative image, exports 
 - [ ] Publish/tag — **not done**: requires explicit owner approval (task constraint).
 - Not validated (documented): true clean VM, separate standard-user token, cross-version upgrade,
   WebView2-missing path, code signing.
+
+## Status (2026-12-07, 0.5.1)
+
+**Status: implemented — 0.5.1 published to GitHub Releases after owner-reported fixes.**
+
+- [x] 修复安装版 CSP（`img-src` 放行 `http://asset.localhost`，`connect-src` 加 `ipc:`），release 构建 CDP 实测
+      图片/贴图加载成功且无 CSP 违规。
+- [x] 生产构建隐藏「运行状态 / 组件库」开发页签，副标题/页脚/状态栏改为产品文案，版本徽章用 `__APP_VERSION__`。
+- [x] 重打安装包：`mcSky Overlay Maker_0.5.1_x64-setup.exe` 20,009,819 B，SHA-256
+      `907182811D5882E0F8065EBF6F454B889A3159E06E450DC1E5E36C96F089D440`（未签名）；静默安装 3,237 ms。
+- [x] 安装版资源校验：exe 内含 `asset.localhost` CSP 字符串、不含开发页签文案；typecheck/lint/Vitest 37/`pnpm build` 全通过。
+- [x] 发布：https://github.com/GrushTom/mcSkyOverlayMaker/releases/tag/v0.5.1 （安装包 + `release-notes-0.5.1.md`）。
+- 未自动化：安装版内 UI 级导入验证（UIA 无法写入原生文件对话框文件名，改用同构建 CDP 验证资产加载）。

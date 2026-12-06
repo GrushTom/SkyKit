@@ -93,6 +93,11 @@ Rust checks after the resolution change: `cargo test` **7 passed**, `cargo clipp
   `reports/refactor/assets/task-09-clean-env-launch.png`
 - `.agents/notes/implemented/architecture/2026-12-07-packaged-sidecar-and-installer.md`
 - `tasks/refactor/09-release.md` (status checklist)
+- 0.5.1 additions: `apps/desktop/src-tauri/tauri.conf.json` (asset CSP), `apps/desktop/src/App.tsx`,
+  `apps/desktop/src/features/workspace/components/StatusBar.tsx`, `apps/desktop/vite.config.ts`,
+  `apps/desktop/src/vite-env.d.ts`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`,
+  `reports/refactor/release-notes-0.5.1.md`,
+  `.agents/notes/implemented/bug-fix/2026-12-07-release-csp-asset-images.md`
 
 ## 8. Recommended next steps (need owner approval)
 
@@ -100,3 +105,43 @@ Rust checks after the resolution change: `cargo test` **7 passed**, `cargo clipp
 2. Tag/publish release (requires explicit owner approval per task constraints).
 3. Optional follow-ups: true clean-VM validation, standard-user install test, cross-version upgrade test,
    MSI or portable build, WebView2 offline bundle (`webviewInstallMode: offlineInstaller`).
+
+## 9. 0.5.1 post-RC fixes (asset CSP + production UI)
+
+Owner reported (2026-12-07, installed 0.5.0): imported image and generated face/sky textures were broken,
+and the installed build still exposed dev pages ("运行状态 / 组件库") plus the migration tech-stack subtitle.
+
+Root cause: production builds inject `app.security.csp`; on Windows `convertFileSrc` returns
+`http://asset.localhost/...`, which the old `img-src 'self' asset: data:` did not allow. Dev builds inject no
+CSP, so this only appeared in installed builds.
+
+Fix (0.5.1):
+
+- `apps/desktop/src-tauri/tauri.conf.json` CSP now:
+  `default-src 'self'; img-src 'self' asset: http://asset.localhost data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost`.
+- Verified in a release build via CDP (temporary `additionalBrowserArgs: --remote-debugging-port=9223`):
+  `allow_asset_path` + `convertFileSrc` loads the source image (6144×4096), `convert_image` result
+  `sky.png` (768×512) and `cubemap/east.png` (256×256) load, `cspViolations=[]`.
+  The diagnostic field was then removed and the final installer rebuilt.
+- Production UI: `showDevPages = import.meta.env.DEV` hides "运行状态 / 组件库" in release builds; subtitle,
+  footer and status bar labels are product-facing; version comes from `__APP_VERSION__`.
+- Version bumped to 0.5.1 in `apps/desktop/package.json`, `tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml`.
+
+Final 0.5.1 installer:
+
+- `mcSky Overlay Maker_0.5.1_x64-setup.exe`, 20,009,819 B, SHA-256
+  `907182811D5882E0F8065EBF6F454B889A3159E06E450DC1E5E36C96F089D440` (unsigned).
+- Silent install `/S` exit 0 in 3,237 ms; installed `mcsky-desktop.exe` 3,940,352 B; sidecar present.
+- Installed exe contains the `asset.localhost` CSP string and does **not** contain the dev subtitle text,
+  confirming the fix/UI cleanup shipped in the bundle.
+- Verified: typecheck / lint / Vitest 37 / `pnpm build` all pass; headless preview of the production bundle
+  shows no dev tabs, product footer, `v0.5.1` badge and status-bar "转换引擎".
+
+Not validated in 0.5.1: end-to-end import inside the *installed* app was not automated (UIA could open the
+native dialog but could not set the filename field; asset loading was proven in an identical release build via CDP).
+
+## 10. Publish (0.5.1)
+
+Uploaded to GitHub Releases: https://github.com/GrushTom/mcSkyOverlayMaker/releases/tag/v0.5.1
+(installer asset + release notes `reports/refactor/release-notes-0.5.1.md`).
+

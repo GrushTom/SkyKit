@@ -56,16 +56,18 @@ export function StatusBar(): React.JSX.Element {
           ? "destructive"
           : "outline";
 
+  const devDetails = import.meta.env.DEV;
+
   return (
     <div className="flex shrink-0 items-center gap-3 border-t border-border bg-card/60 px-4 py-1.5 text-[11px] text-muted-foreground">
       <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
         <Server className="size-3.5" aria-hidden="true" />
-        Python Sidecar
+        转换引擎
         <Badge variant={backendVariant} className="whitespace-nowrap">
           {backendStateLabel(backend?.state ?? "unknown")}
         </Badge>
-        {backend?.version ? <span>v{backend.version}</span> : null}
-        {backend?.pid ? <span className="hidden xl:inline">PID {backend.pid}</span> : null}
+        {devDetails && backend?.version ? <span>v{backend.version}</span> : null}
+        {devDetails && backend?.pid ? <span className="hidden xl:inline">PID {backend.pid}</span> : null}
       </span>
 
       <span className="h-3 w-px bg-border" aria-hidden="true" />

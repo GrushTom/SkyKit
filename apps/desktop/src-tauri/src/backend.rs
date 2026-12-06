@@ -848,6 +848,8 @@ for line in sys.stdin:
         write({"protocol_version": 1, "type": "response", "request_id": request_id, "ok": True,
                "result": {"shutting_down": True}})
         break
+    elif method == "crash":
+        sys.exit(3)
     else:
         write({"protocol_version": 1, "type": "response", "request_id": request_id, "ok": False,
                "error": {"code": "UNKNOWN_METHOD", "message": method, "details": {}}})
@@ -939,6 +941,32 @@ for line in sys.stdin:
             .expect("health after error");
         assert_eq!(health.get("ok"), Some(&Value::Bool(true)));
         manager.stop().expect("stop");
+    }
+
+    #[test]
+    fn backend_crash_is_detected_and_requests_fail() {
+        let Some(config) = fake_config() else {
+            eprintln!("skipped: no python interpreter found");
+            return;
+        };
+        let sink = Arc::new(DummySink::default());
+        let manager = manager_with(config, sink);
+        manager.start().expect("fake backend should start");
+
+        let result = manager.request("crash", json!({}), Duration::from_secs(3));
+        assert!(result.is_err(), "崩溃后的挂起请求应返回错误");
+
+        let mut crashed = false;
+        for _ in 0..50 {
+            if manager.status().state == "crashed" {
+                crashed = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(crashed, "后端异常退出后状态应变为 crashed");
+
+        manager.stop().ok();
     }
 
     #[test]

@@ -216,10 +216,15 @@ const EXTERNAL_LINKS: &[&str] = &[
     "https://space.bilibili.com/306384186",
 ];
 
+/// 判断 URL 是否在白名单内。提取为纯函数以便单元测试。
+fn is_allowed_external_url(url: &str) -> bool {
+    EXTERNAL_LINKS.contains(&url)
+}
+
 /// 用系统默认浏览器打开白名单内的项目链接。
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !EXTERNAL_LINKS.contains(&url.as_str()) {
+    if !is_allowed_external_url(&url) {
         return Err("不允许打开该链接".to_string());
     }
     #[cfg(target_os = "windows")]
@@ -291,4 +296,33 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod external_link_tests {
+    use super::{is_allowed_external_url, EXTERNAL_LINKS};
+
+    #[test]
+    fn allows_every_project_link() {
+        assert_eq!(EXTERNAL_LINKS.len(), 4);
+        for link in EXTERNAL_LINKS {
+            assert!(is_allowed_external_url(link), "应允许 {link}");
+        }
+    }
+
+    #[test]
+    fn rejects_untrusted_urls() {
+        let rejected = [
+            "",
+            "https://github.com/GrushTom",
+            "https://github.com/GrushTom/mcSkyOverlayMaker/issues",
+            "javascript:alert(1)",
+            "file:///C:/Windows/System32/calc.exe",
+            "https://evil.example.com/",
+            " https://github.com/GrushTom/mcSkyOverlayMaker",
+        ];
+        for url in rejected {
+            assert!(!is_allowed_external_url(url), "不应允许 {url}");
+        }
+    }
 }

@@ -346,10 +346,20 @@ mcSkyPack/
 python -m pytest -q
 ```
 
-- 根目录命令会同时运行旧 PySide6 UI/Core 测试（`tests/`）与迁移后的无 Qt 后端测试（`python-backend/tests/`）；当前共 129 个用例。
+- 会同时运行旧 PySide6 UI/Core 测试（`tests/`）与迁移后的无 Qt 后端测试
+  （`python-backend/tests/`）；当前共 149 个用例。
 - 测试使用**程序自动生成的图片**（纯色、唯一像素色块等），不依赖任何用户素材。
-- 覆盖点包括：图片读取与类型识别、全景图 → 六面转换、六面尺寸一致性与方向、Minecraft 天空布局、`pack.mcmeta` / `sky0.properties` 内容、ZIP 内路径与可解压性、1.8.9 旧版布局与 `pack_format`、图片调整的目标比例/框选裁剪/一键缩放。
-- 具体用例数量与耗时因开发进度而异，以实际运行输出为准，README 不写死数字。
+- 覆盖点包括：图片读取与类型识别、全景图 → 六面转换、六面尺寸一致性与方向、Minecraft 天空
+  布局、`pack.mcmeta` / `sky0.properties` 内容、ZIP 内路径与可解压性、1.8.9 旧版布局与
+  `pack_format`、图片调整的目标比例/框选裁剪/一键缩放、黄金输出哈希、Unicode 与含空格路径、
+  超大图片拒绝、最大单面分辨率、后端崩溃检测、WebGL 上下文丢失与清理。
+- 桌面端（Tauri + React）测试：
+  ```powershell
+  pnpm --filter @mcsky/desktop test:unit   # Vitest，37 个用例
+  pnpm --filter @mcsky/desktop test:e2e    # Playwright（系统 Edge），6 个用例
+  cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml  # Rust 集成测试，7 个
+  ```
+- 覆盖率与详细结果见 `reports/refactor/test-report.md`；具体用例数量以实际运行输出为准。
 - 若提示找不到 pytest：`pip install -r requirements-dev.txt`。
 
 ## 开发者：Python Core 与命令行（迁移进行中）

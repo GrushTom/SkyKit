@@ -102,3 +102,35 @@ export function boxFromAnchor(
 export function boxSizeText(box: CropBox): string {
   return `${String(Math.round(box.width))}×${String(Math.round(box.height))} 像素`;
 }
+
+// ---------------------------------------------------------------------------
+// 视图缩放（与旧版 PySide6 `AspectCropView` 的 100% / 适应窗口 / Ctrl+滚轮一致）
+// ---------------------------------------------------------------------------
+
+export const ZOOM_MIN = 0.05;
+export const ZOOM_MAX = 12;
+export const ZOOM_STEP = 1.2;
+
+/** 把缩放比限制在允许范围内（旧版 ZOOM_MIN = 0.05、ZOOM_MAX = 12）。 */
+export function clampZoom(scale: number): number {
+  if (!Number.isFinite(scale)) return 1;
+  return clamp(scale, ZOOM_MIN, ZOOM_MAX);
+}
+
+/** 「适应窗口」缩放比：整图放进视口，且不放大超过 100%（等价旧版 zoom_fit）。 */
+export function fitScale(image: ImageSize, viewport: ImageSize): number {
+  if (image.width <= 0 || image.height <= 0 || viewport.width <= 0 || viewport.height <= 0) {
+    return 1;
+  }
+  const scale = Math.min(
+    viewport.width / image.width,
+    viewport.height / image.height,
+    1,
+  );
+  return clampZoom(scale);
+}
+
+/** 缩放百分比文本（旧版「缩放：100%」）。 */
+export function zoomPercentText(scale: number): string {
+  return `缩放：${String(Math.round(scale * 100))}%`;
+}

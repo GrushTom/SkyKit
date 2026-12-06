@@ -4,10 +4,15 @@ import {
   aspectForKind,
   boxFromAnchor,
   boxSizeText,
+  clampZoom,
+  fitScale,
   largestCenteredCrop,
   normalizeBox,
   targetSizeFor,
   targetSizeText,
+  zoomPercentText,
+  ZOOM_MAX,
+  ZOOM_MIN,
 } from "./geometry";
 
 describe("aspectForKind", () => {
@@ -124,5 +129,39 @@ describe("boxSizeText", () => {
     expect(boxSizeText({ x: 0, y: 0, width: 1024.4, height: 512.6 })).toBe(
       "1024×513 像素",
     );
+  });
+});
+
+describe("clampZoom", () => {
+  it("限制在旧版 0.05–12 倍范围", () => {
+    expect(clampZoom(0.001)).toBe(ZOOM_MIN);
+    expect(clampZoom(100)).toBe(ZOOM_MAX);
+    expect(clampZoom(2.5)).toBe(2.5);
+  });
+
+  it("非法值回退到 100%", () => {
+    expect(clampZoom(Number.NaN)).toBe(1);
+    expect(clampZoom(Number.POSITIVE_INFINITY)).toBe(1);
+  });
+});
+
+describe("fitScale", () => {
+  it("图片大于视口时按较小方向缩小", () => {
+    expect(fitScale({ width: 2048, height: 1024 }, { width: 1024, height: 400 })).toBe(0.390625);
+  });
+
+  it("小图不放大超过 100%", () => {
+    expect(fitScale({ width: 100, height: 50 }, { width: 1000, height: 800 })).toBe(1);
+  });
+
+  it("视口无尺寸时回退到 100%", () => {
+    expect(fitScale({ width: 2048, height: 1024 }, { width: 0, height: 0 })).toBe(1);
+  });
+});
+
+describe("zoomPercentText", () => {
+  it("按四舍五入显示百分比", () => {
+    expect(zoomPercentText(1)).toBe("缩放：100%");
+    expect(zoomPercentText(0.390625)).toBe("缩放：39%");
   });
 });

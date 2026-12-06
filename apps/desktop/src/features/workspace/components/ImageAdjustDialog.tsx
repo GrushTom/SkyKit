@@ -6,7 +6,7 @@ import {
   Scaling,
   X,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,9 +24,13 @@ import {
   aspectForKind,
   boxFromAnchor,
   boxSizeText,
+  clampZoom,
+  fitScale,
   largestCenteredCrop,
   normalizeBox,
   targetSizeText,
+  zoomPercentText,
+  ZOOM_STEP,
   type CropBox,
   type ImageSize,
 } from "../geometry";
@@ -65,8 +69,11 @@ export function ImageAdjustDialog({
 
   const [box, setBox] = useState<CropBox | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const frameRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  const zoomRef = useRef(1);
 
   const busy = task.status === "running";
 
@@ -80,7 +87,78 @@ export function ImageAdjustDialog({
     setResizeKeyState(resizeKey);
     setBox(resizeKey && natural ? largestCenteredCrop(natural, aspect) : null);
     setDragging(false);
+    // 旧版打开图片时默认 1:1 原尺寸查看（可滚动），「适应窗口」由用户主动触发。
+    setZoom(1);
   }
+
+  /** 同步缩放状态与缩放 ref（事件回调中更新，避免在渲染阶段写 ref）。 */
+  const applyZoom = useCallback((next: number): void => {
+    zoomRef.current = next;
+    setZoom(next);
+  }, []);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  /** 「100% 原尺寸」：1 图像像素 = 1 CSS 像素，并回到左上角（等价旧版 zoom_actual）。 */
+  const zoomActual = useCallback((): void => {
+    applyZoom(1);
+    const container = scrollRef.current;
+    if (container) {
+      container.scrollLeft = 0;
+      container.scrollTop = 0;
+    }
+  }, [applyZoom]);
+
+  /** 「适应窗口」：整图放进视口且不放大超过 100%（等价旧版 zoom_fit）。 */
+  const zoomFit = useCallback((): void => {
+    const container = scrollRef.current;
+    if (!container || !natural) return;
+    const next = fitScale(natural, {
+      width: container.clientWidth,
+      height: container.clientHeight,
+    });
+    const oldScale = zoomRef.current || 1;
+    const imageX = container.scrollLeft / oldScale;
+    const imageY = container.scrollTop / oldScale;
+    applyZoom(next);
+    requestAnimationFrame(() => {
+      const element = scrollRef.current;
+      if (!element) return;
+      element.scrollLeft = imageX * next;
+      element.scrollTop = imageY * next;
+    });
+  }, [applyZoom, natural]);
+
+  // Ctrl/⌘ + 滚轮缩放：以指针位置为锚点（React 的 wheel 监听是 passive 的，需原生监听）。
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!open || !container) return;
+    const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const rect = container.getBoundingClientRect();
+      const cursorX = event.clientX - rect.left;
+      const cursorY = event.clientY - rect.top;
+      const oldScale = zoomRef.current;
+      const next = clampZoom(oldScale * (event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP));
+      if (next === oldScale) return;
+      const imageX = (container.scrollLeft + cursorX) / oldScale;
+      const imageY = (container.scrollTop + cursorY) / oldScale;
+      applyZoom(next);
+      requestAnimationFrame(() => {
+        const element = scrollRef.current;
+        if (!element) return;
+        element.scrollLeft = imageX * next - cursorX;
+        element.scrollTop = imageY * next - cursorY;
+      });
+    };
+    container.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      container.removeEventListener("wheel", onWheel);
+    };
+  }, [applyZoom, open]);
 
   const clampPoint = useCallback(
     (event: React.PointerEvent<HTMLDivElement>): { x: number; y: number } | null => {
@@ -200,16 +278,20 @@ export function ImageAdjustDialog({
           <Badge variant={adjusted ? "warning" : "secondary"}>
             {adjusted ? "当前为调整后图片" : "当前为原图"}
           </Badge>
+          <span>{zoomPercentText(zoom)}</span>
           {box ? <span>选区 {boxSizeText(box)}</span> : null}
         </div>
 
         <Separator />
 
-        <div className="relative max-h-[52vh] min-h-40 overflow-auto rounded-md border border-border bg-black/60">
+        <div
+          ref={scrollRef}
+          className="relative flex max-h-[52vh] min-h-40 overflow-auto rounded-md border border-border bg-black/60"
+        >
           {imageUrl ? (
             <div
               ref={frameRef}
-              className="relative mx-auto touch-none select-none"
+              className="relative m-auto touch-none select-none"
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={endDrag}
@@ -220,8 +302,8 @@ export function ImageAdjustDialog({
                 alt="待调整的源图片"
                 className="block select-none"
                 style={{
-                  width: natural ? `${String(natural.width)}px` : undefined,
-                  height: natural ? `${String(natural.height)}px` : undefined,
+                  width: natural ? `${String(natural.width * zoom)}px` : undefined,
+                  height: natural ? `${String(natural.height * zoom)}px` : undefined,
                   maxWidth: "none",
                   maxHeight: "none",
                 }}
@@ -281,6 +363,23 @@ export function ImageAdjustDialog({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!natural || busy}
+            onClick={zoomActual}
+          >
+            100% 原尺寸
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!natural || busy}
+            onClick={zoomFit}
+          >
+            适应窗口
+          </Button>
+          <span className="text-xs text-muted-foreground">Ctrl + 滚轮可缩放视图</span>
           <Button
             variant="outline"
             size="sm"

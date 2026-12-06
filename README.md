@@ -379,6 +379,34 @@ python -m pytest python-backend/tests -q
 
 > 迁移期间的模块位置：算法在 `python-backend/src/sky_backend/{core,models,utils}`，服务层在 `python-backend/src/sky_backend/services/`，命令行在 `python-backend/src/sky_backend/cli.py`；旧 UI 仍位于 `src/ui/`。阶段报告见 `reports/refactor/phase-1-report.md`。
 
+## 开发者：桌面端（Tauri 2 + React，迁移进行中）
+
+迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好最小桌面外壳与前端工作区（Task 02），Python Sidecar 的进程管理与协议桥接在 Task 03 接入。
+
+前置工具链（仅桌面端开发需要，打包旧版 EXE 不需要）：
+
+- Node.js >= 20.19 与 pnpm 10（仓库使用 pnpm workspace）
+- Rust stable（MSVC toolchain）+ Visual Studio Build Tools（含 MSVC 与 Windows SDK）
+- WebView2 Runtime（Windows 10/11 通常已内置）
+
+```powershell
+pnpm install                    # 安装前端依赖
+pnpm dev                        # 仅启动 Vite 前端（浏览器预览，无 Tauri 命令）
+pnpm tauri dev                  # 启动 Tauri 开发窗口（内部起 Vite）
+pnpm build                      # 前端生产构建（tsc --noEmit + vite build）
+pnpm tauri build --no-bundle    # 编译 Rust 桌面程序（不生成安装包）
+```
+
+目录与职责：
+
+- `apps/desktop/src/`：React + TypeScript 前端（当前为健康状态页，后续替换为工作区界面）
+- `apps/desktop/src-tauri/`：Tauri 2 桌面外壳（Rust 只做桌面集成与进程编排，不承载图像算法）
+- `python-backend/`：无 Qt 的 Python Core 与 JSON Lines 协议（见上一节）
+
+安全配置：`apps/desktop/src-tauri/capabilities/default.json` 目前只授予 `core:default`，未开放宽泛的文件系统/Shell 权限；`tauri.conf.json` 设置了 CSP。后续接入 Sidecar 时只增加所需的最小权限。
+
+阶段报告与任务清单见 `reports/refactor/` 与 `tasks/refactor/`。
+
 ## 打包 EXE
 
 前置：已安装开发依赖（`pip install -r requirements-dev.txt`，其中包含 PyInstaller）。

@@ -1,0 +1,27 @@
+{
+  "name": "mcsky-overlay-maker",
+  "private": true,
+  "version": "0.1.0",
+  "description": "MC 天空材质包工具 — Tauri 2 + React + TypeScript 前端工作区",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=20.19.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @mcsky/desktop dev",
+    "build": "pnpm --filter @mcsky/desktop build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,css,html,json}\"",
+    "format:check": "prettier --check \"apps/**/*.{ts,tsx,css,html,json}\"",
+    "tauri": "pnpm --filter @mcsky/desktop tauri"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.0",
+    "typescript": "~5.9.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
+  }
+}

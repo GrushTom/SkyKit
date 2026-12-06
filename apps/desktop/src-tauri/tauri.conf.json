@@ -32,13 +32,33 @@
     }
   },
   "bundle": {
-    "active": false,
-    "targets": "all",
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "GrushTom",
+    "copyright": "Copyright © 2026 GrushTom",
+    "category": "Utility",
+    "shortDescription": "Minecraft 天空材质包制作工具",
+    "longDescription": "把全景图或立方体贴图转换成 OptiFine 自定义天空资源包，支持 1.8.9 旧版布局与 CTS 六面导出，内置 3D 实时预览。",
+    "resources": [
+      "resources/backend/**/*"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

@@ -129,14 +129,43 @@ impl SidecarConfig {
         })
     }
 
-    /// 生产模式入口：`MCSKY_BACKEND_EXE` 存在就用它，否则回退开发模式。
+    /// 生产模式入口：`MCSKY_BACKEND_EXE` 优先，其次使用随安装包分发的后端，
+    /// 最后回退到开发模式（仓库内 `.venv` + `python-backend/src`）。
     pub fn resolve() -> Result<Self, String> {
         if let Ok(exe) = std::env::var("MCSKY_BACKEND_EXE") {
             if !exe.trim().is_empty() {
                 return Self::from_executable(exe);
             }
         }
-        Self::dev()
+        if let Some(path) = Self::bundled_sidecar() {
+            return Self::from_executable(path);
+        }
+        Self::dev().map_err(|error| {
+            format!(
+                "{error}（未找到随应用打包的 Python 后端；可用 MCSKY_BACKEND_EXE 显式指定）"
+            )
+        })
+    }
+
+    /// 查找随安装包分发的 Python 后端（Tauri `bundle.resources`，相对 exe 目录）。
+    fn bundled_sidecar() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?;
+        let names: [&str; 2] = if cfg!(windows) {
+            ["sky-backend.exe", "sky-backend"]
+        } else {
+            ["sky-backend", "sky-backend.exe"]
+        };
+        let relative_dirs = ["resources/backend", "backend", "../Resources/backend"];
+        for relative in relative_dirs {
+            for name in names {
+                let candidate = dir.join(relative).join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
     }
 }
 

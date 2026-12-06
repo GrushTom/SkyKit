@@ -89,3 +89,9 @@ apps/desktop/src-tauri/gen/schemas/
 apps/desktop/test-results/
 apps/desktop/playwright-report/
 apps/desktop/coverage/
+
+# Task 09: packaged Python sidecar (built locally from python-backend/sky-backend.spec)
+python-backend/build/
+python-backend/dist/
+apps/desktop/src-tauri/resources/backend/
+

@@ -1,0 +1,505 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+
+import {
+  allowAssetPath,
+  cancelTask as cancelBackendTask,
+  fetchHealth,
+  pickDirectory,
+  pickImageFile,
+  prepareWorkDir,
+  requestResult,
+  revealPath,
+  toAssetUrl,
+} from "@/lib/backend";
+
+import {
+  createTaskId,
+  DEFAULT_LAYOUT,
+  DEFAULT_PACK,
+  DEFAULT_SKY,
+  DEFAULT_VISIBILITY,
+  errorMessage,
+  IDLE_TASK,
+  IMAGE_KINDS,
+  isSupportedImagePath,
+  packFormatFor,
+  type ConvertInfo,
+  type FaceSize,
+  type ImageKindValue,
+  type InspectInfo,
+  type LayoutState,
+  type PanelVisibility,
+  type PackBuildInfo,
+  type PackPlanInfo,
+  type PackSettingsState,
+  type SkySettings,
+  type TaskKind,
+  type TaskState,
+} from "./types";
+
+interface WorkspaceState {
+  initialized: boolean;
+  initError: string | null;
+  workDir: string | null;
+
+  imagePath: string | null;
+  imageUrl: string | null;
+  imageLoading: boolean;
+  inspect: InspectInfo | null;
+
+  kind: ImageKindValue;
+  faceSize: FaceSize;
+  sky: SkySettings;
+  pack: PackSettingsState;
+
+  convert: ConvertInfo | null;
+  skyUrl: string | null;
+  faceUrls: Record<string, string>;
+  plan: PackPlanInfo | null;
+  planError: string | null;
+  build: PackBuildInfo | null;
+
+  task: TaskState;
+  layout: LayoutState;
+  visible: PanelVisibility;
+  lastAction: string | null;
+
+  initialize: () => Promise<void>;
+  importFromDialog: () => Promise<void>;
+  importPath: (path: string) => Promise<void>;
+  clearImage: () => void;
+  convertImage: () => Promise<void>;
+  planPack: () => Promise<void>;
+  buildPack: () => Promise<void>;
+  cancelTask: () => Promise<void>;
+  pickOutputDir: () => Promise<void>;
+  reveal: (path: string) => Promise<void>;
+  setKind: (kind: ImageKindValue) => void;
+  setFaceSize: (faceSize: FaceSize) => void;
+  setSky: (patch: Partial<SkySettings>) => void;
+  setPack: (patch: Partial<PackSettingsState>) => void;
+  setLayout: (layout: LayoutState) => void;
+  togglePanel: (panel: keyof PanelVisibility) => void;
+  applyProgress: (
+    taskId: string,
+    stage: string,
+    progress: number,
+    message: string,
+  ) => void;
+}
+
+const IMAGE_KIND_VALUES = IMAGE_KINDS.map((item) => item.value);
+
+function detectedKind(inspect: InspectInfo | null): ImageKindValue | null {
+  if (!inspect || inspect.needs_user_choice) return null;
+  return IMAGE_KIND_VALUES.includes(inspect.kind as ImageKindValue)
+    ? (inspect.kind as ImageKindValue)
+    : null;
+}
+
+function sourceStem(path: string): string {
+  const name = path.split(/[\\/]/).pop() ?? "sky";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
+function skyParams(sky: SkySettings): Record<string, unknown> {
+  return {
+    blend: sky.blend,
+    rotate: sky.rotate,
+    speed: sky.speed,
+    use_fade: sky.useFade,
+    start_fade_in: sky.startFadeIn,
+    end_fade_in: sky.endFadeIn,
+    start_fade_out: sky.startFadeOut,
+    end_fade_out: sky.endFadeOut,
+  };
+}
+
+function packParams(
+  imagePath: string,
+  kind: ImageKindValue,
+  faceSize: FaceSize,
+  sky: SkySettings,
+  pack: PackSettingsState,
+): Record<string, unknown> {
+  const params: Record<string, unknown> = {
+    path: imagePath,
+    output_dir: pack.outputDir,
+    face_size: faceSize,
+    pack_name: pack.name,
+    mc_version: pack.mcVersion,
+    source_stem: sourceStem(imagePath),
+    export_zip: pack.zipOnly,
+    export_faces: pack.exportFaces,
+    export_sky_png: pack.exportSkyPng,
+    sky: skyParams(sky),
+  };
+  if (kind !== "auto") params.kind = kind;
+  return params;
+}
+
+function runningTask(kind: TaskKind, taskId: string, message: string): TaskState {
+  return {
+    status: "running",
+    kind,
+    taskId,
+    stage: "",
+    progress: 0,
+    message,
+    error: null,
+  };
+}
+
+function taskError(kind: TaskKind | null, message: string): TaskState {
+  return {
+    status: "error",
+    kind,
+    taskId: null,
+    stage: "",
+    progress: 0,
+    message: "",
+    error: message,
+  };
+}
+
+function taskSuccess(kind: TaskKind, message: string): TaskState {
+  return {
+    status: "success",
+    kind,
+    taskId: null,
+    stage: "",
+    progress: 100,
+    message,
+    error: null,
+  };
+}
+
+export const useWorkspaceStore = create<WorkspaceState>()(
+  persist(
+    (set, get) => ({
+      initialized: false,
+      initError: null,
+      workDir: null,
+
+      imagePath: null,
+      imageUrl: null,
+      imageLoading: false,
+      inspect: null,
+
+      kind: "auto",
+      faceSize: 1024,
+      sky: DEFAULT_SKY,
+      pack: DEFAULT_PACK,
+
+      convert: null,
+      skyUrl: null,
+      faceUrls: {},
+      plan: null,
+      planError: null,
+      build: null,
+
+      task: IDLE_TASK,
+      layout: DEFAULT_LAYOUT,
+      visible: DEFAULT_VISIBILITY,
+      lastAction: null,
+
+      initialize: async () => {
+        if (get().initialized) return;
+        try {
+          const workDir = await prepareWorkDir();
+          set((state) => ({
+            initialized: true,
+            initError: null,
+            workDir,
+            pack: {
+              ...state.pack,
+              outputDir: state.pack.outputDir || `${workDir}\\output`,
+            },
+          }));
+        } catch (error) {
+          set({ initialized: true, initError: errorMessage(error) });
+          return;
+        }
+
+        // Warm up the Python sidecar so the first import does not pay the
+        // interpreter start-up cost and the status bar can show "已连接" early.
+        try {
+          await fetchHealth();
+        } catch {
+          // Sidecar start failures are surfaced by the status bar / task errors.
+        }
+      },
+
+      importPath: async (path: string) => {
+        if (!isSupportedImagePath(path)) {
+          set({
+            task: taskError(null, `不支持的图片格式：${path}（支持 PNG / JPG / JPEG / WebP）`),
+          });
+          return;
+        }
+        set({ imageLoading: true, task: IDLE_TASK, lastAction: "正在分析图片…" });
+        try {
+          await allowAssetPath(path);
+          const inspect = await requestResult<InspectInfo>("inspect_image", { path });
+          const imageUrl = await toAssetUrl(path);
+          const kind = detectedKind(inspect) ?? "auto";
+          set({
+            imagePath: path,
+            imageUrl,
+            inspect,
+            kind,
+            imageLoading: false,
+            convert: null,
+            skyUrl: null,
+            faceUrls: {},
+            plan: null,
+            planError: null,
+            build: null,
+            lastAction: `已导入 ${String(inspect.width)}×${String(inspect.height)}（${inspect.kind_label}）`,
+          });
+        } catch (error) {
+          set({
+            imageLoading: false,
+            task: taskError(null, `导入失败：${errorMessage(error)}`),
+            lastAction: null,
+          });
+        }
+      },
+
+      importFromDialog: async () => {
+        try {
+          const path = await pickImageFile();
+          if (path) await get().importPath(path);
+        } catch (error) {
+          set({ task: taskError(null, errorMessage(error)) });
+        }
+      },
+
+      clearImage: () => {
+        set({
+          imagePath: null,
+          imageUrl: null,
+          inspect: null,
+          convert: null,
+          skyUrl: null,
+          faceUrls: {},
+          plan: null,
+          planError: null,
+          build: null,
+          task: IDLE_TASK,
+          lastAction: null,
+        });
+      },
+
+      convertImage: async () => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ task: taskError("convert", "请先导入图片") });
+          return;
+        }
+        if (state.kind === "auto" && state.inspect?.needs_user_choice) {
+          set({
+            task: taskError(
+              "convert",
+              "自动检测无法确定图片类型，请先在「图片设置」里选择图片类型",
+            ),
+          });
+          return;
+        }
+        const workDir = state.workDir;
+        if (!workDir) {
+          set({ task: taskError("convert", "工作目录尚未就绪，请稍后重试") });
+          return;
+        }
+        const taskId = createTaskId("convert");
+        set({ task: runningTask("convert", taskId, "正在转换…"), build: null });
+        try {
+          const params: Record<string, unknown> = {
+            path: state.imagePath,
+            output_dir: `${workDir}\\convert`,
+            face_size: state.faceSize,
+          };
+          if (state.kind !== "auto") params.kind = state.kind;
+          const convert = await requestResult<ConvertInfo>("convert_image", params, {
+            taskId,
+          });
+
+          const skyUrl = convert.sky_path
+            ? await (async () => {
+                await allowAssetPath(convert.sky_path as string);
+                return toAssetUrl(convert.sky_path as string);
+              })()
+            : null;
+          const faceUrls: Record<string, string> = {};
+          for (const [face, path] of Object.entries(convert.face_paths)) {
+            await allowAssetPath(path);
+            faceUrls[face] = await toAssetUrl(path);
+          }
+          set({
+            convert,
+            skyUrl,
+            faceUrls,
+            task: taskSuccess(
+              "convert",
+              `转换完成：${String(convert.texture_width)}×${String(convert.texture_height)}，接缝 ${convert.seam_score.toFixed(1)}/100`,
+            ),
+            lastAction: "转换完成，右侧可预览六面与接缝",
+          });
+          void get().planPack();
+        } catch (error) {
+          set({ task: taskError("convert", `转换失败：${errorMessage(error)}`) });
+        }
+      },
+
+      planPack: async () => {
+        const state = get();
+        if (!state.imagePath || !state.pack.outputDir) {
+          set({ plan: null, planError: null });
+          return;
+        }
+        try {
+          const plan = await requestResult<PackPlanInfo>(
+            "plan_pack",
+            packParams(
+              state.imagePath,
+              state.kind,
+              state.faceSize,
+              state.sky,
+              state.pack,
+            ),
+          );
+          set({ plan, planError: null });
+        } catch (error) {
+          set({ plan: null, planError: errorMessage(error) });
+        }
+      },
+
+      buildPack: async () => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ task: taskError("build", "请先导入图片") });
+          return;
+        }
+        if (!state.pack.outputDir) {
+          set({ task: taskError("build", "请先选择资源包输出目录") });
+          return;
+        }
+        if (state.kind === "auto" && state.inspect?.needs_user_choice) {
+          set({
+            task: taskError(
+              "build",
+              "自动检测无法确定图片类型，请先在「图片设置」里选择图片类型",
+            ),
+          });
+          return;
+        }
+        const taskId = createTaskId("build");
+        set({ task: runningTask("build", taskId, "正在生成资源包…") });
+        try {
+          const build = await requestResult<PackBuildInfo>(
+            "build_pack",
+            packParams(
+              state.imagePath,
+              state.kind,
+              state.faceSize,
+              state.sky,
+              state.pack,
+            ),
+            { taskId },
+          );
+          set({
+            build,
+            task: taskSuccess(
+              "build",
+              build.zip_only
+                ? `资源包已生成：${build.zip_path}`
+                : `资源包已生成：${build.pack_dir}`,
+            ),
+            lastAction: build.zip_only
+              ? "仅保留 ZIP（未在磁盘保留源文件）"
+              : `已写入 ${build.pack_dir}`,
+          });
+          void get().planPack();
+        } catch (error) {
+          set({ task: taskError("build", `生成失败：${errorMessage(error)}`) });
+        }
+      },
+
+      cancelTask: async () => {
+        const taskId = get().task.taskId;
+        if (!taskId) return;
+        try {
+          await cancelBackendTask(taskId);
+          set((state) => ({
+            task: { ...state.task, message: "已请求取消，等待后端停止…" },
+          }));
+        } catch (error) {
+          set((state) => ({
+            task: { ...state.task, error: `取消失败：${errorMessage(error)}` },
+          }));
+        }
+      },
+
+      pickOutputDir: async () => {
+        try {
+          const dir = await pickDirectory("选择资源包输出目录");
+          if (dir) {
+            set((state) => ({ pack: { ...state.pack, outputDir: dir } }));
+            void get().planPack();
+          }
+        } catch (error) {
+          set({ task: taskError(null, errorMessage(error)) });
+        }
+      },
+
+      reveal: async (path: string) => {
+        try {
+          await revealPath(path);
+        } catch (error) {
+          set({ lastAction: `无法打开文件管理器：${errorMessage(error)}` });
+        }
+      },
+
+      setKind: (kind) => set({ kind }),
+      setFaceSize: (faceSize) => set({ faceSize }),
+      setSky: (patch) => set((state) => ({ sky: { ...state.sky, ...patch } })),
+      setPack: (patch) => set((state) => ({ pack: { ...state.pack, ...patch } })),
+      setLayout: (layout) => set({ layout }),
+      togglePanel: (panel) =>
+        set((state) => ({
+          visible: { ...state.visible, [panel]: !state.visible[panel] },
+        })),
+
+      applyProgress: (taskId, stage, progress, message) => {
+        set((state) => {
+          if (state.task.status !== "running" || state.task.taskId !== taskId) {
+            return state;
+          }
+          return {
+            task: {
+              ...state.task,
+              stage,
+              progress: Math.max(state.task.progress, progress),
+              message,
+            },
+          };
+        });
+      },
+    }),
+    {
+      name: "mcsky-workspace",
+      partialize: (state) => ({
+        kind: state.kind,
+        faceSize: state.faceSize,
+        sky: state.sky,
+        pack: state.pack,
+        layout: state.layout,
+        visible: state.visible,
+      }),
+    },
+  ),
+);
+
+export { packFormatFor };

@@ -374,7 +374,22 @@ impl BackendManager {
     /// 发送请求并等待响应；超时后移除挂起项，不阻塞其他命令。
     pub fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         let running = self.running()?;
-        self.request_on(&running, method, params, timeout)
+        self.request_on(&running, method, params, timeout, None)
+    }
+
+    /// 与 [`Self::request`] 相同，但显式指定前端生成的 `task_id`。
+    ///
+    /// 任务型方法（转换 / 打包 / 导出）由 UI 生成 `task_id`，这样进度事件与
+    /// `cancel_task` 都能在响应返回前就与任务关联。
+    pub fn request_with_task(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        task_id: &str,
+    ) -> Result<Value, String> {
+        let running = self.running()?;
+        self.request_on(&running, method, params, timeout, Some(task_id))
     }
 
     fn request_on(
@@ -383,6 +398,7 @@ impl BackendManager {
         method: &str,
         params: Value,
         timeout: Duration,
+        task_id: Option<&str>,
     ) -> Result<Value, String> {
         let request_id = format!(
             "req-{}-{}",
@@ -396,13 +412,16 @@ impl BackendManager {
             .map_err(|_| "后端请求表不可用".to_string())?
             .insert(request_id.clone(), tx);
 
-        let message = json!({
+        let mut message = json!({
             "protocol_version": PROTOCOL_VERSION,
             "type": "request",
             "request_id": request_id,
             "method": method,
             "params": params,
         });
+        if let Some(task_id) = task_id {
+            message["task_id"] = json!(task_id);
+        }
         let mut line = serde_json::to_string(&message).map_err(|err| err.to_string())?;
         line.push('\n');
 
@@ -511,6 +530,7 @@ impl BackendManager {
             "shutdown",
             json!({}),
             Duration::from_secs(2).min(config.shutdown_timeout),
+            None,
         );
 
         let deadline = Instant::now() + config.shutdown_timeout;

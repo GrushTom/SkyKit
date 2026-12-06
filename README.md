@@ -381,7 +381,7 @@ python -m pytest python-backend/tests -q
 
 ## 开发者：桌面端（Tauri 2 + React，迁移进行中）
 
-迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好桌面外壳与前端工作区（Task 02），完成 Tauri 端对 Python Sidecar 的进程管理、请求/进度/取消/关闭桥接（Task 03），并落地了基于 Tailwind CSS 4 + shadcn/ui 风格的共享设计系统与基础组件库（Task 04）。
+迁移的目标结构是 `Tauri 2 + React + TypeScript + Python Core`。当前已搭好桌面外壳与前端工作区（Task 02），完成 Tauri 端对 Python Sidecar 的进程管理、请求/进度/取消/关闭桥接（Task 03），落地了基于 Tailwind CSS 4 + shadcn/ui 风格的共享设计系统与基础组件库（Task 04），并实现了可用的工作台界面：导入、转换、打包、进度/取消、检查器与布局持久化（Task 05）。
 
 前置工具链（仅桌面端开发需要，打包旧版 EXE 不需要）：
 
@@ -399,14 +399,16 @@ pnpm tauri build --no-bundle    # 编译 Rust 桌面程序（不生成安装包�
 
 目录与职责：
 
-- `apps/desktop/src/`：React + TypeScript 前端（运行状态页 + 组件库展示页）
+- `apps/desktop/src/`：React + TypeScript 前端（工作台、运行状态页、组件库展示页）
+- `apps/desktop/src/features/workspace/`：工作台功能（导入、图片设置、预览、检查器、任务状态、zustand store）
 - `apps/desktop/src/components/ui/`：共享 UI 基础组件（按钮、输入、对话框等，见 Task 04）
 - `apps/desktop/src/components/theme-provider.tsx`：深/浅主题切换与持久化
+- `apps/desktop/src/lib/backend.ts`：对 Tauri 命令/事件的封装（唯一前端到后端入口）
 - `apps/desktop/src/styles.css`：唯一样式入口与设计 token（禁止在组件里硬编码颜色/间距）
 - `apps/desktop/src-tauri/`：Tauri 2 桌面外壳（Rust 只做桌面集成与进程编排，不承载图像算法）
 - `python-backend/`：无 Qt 的 Python Core 与 JSON Lines 协议（见上一节）
 
-安全配置：`apps/desktop/src-tauri/capabilities/default.json` 目前只授予 `core:default`，未开放宽泛的文件系统/Shell 权限；`tauri.conf.json` 设置了 CSP。
+安全配置：`apps/desktop/src-tauri/capabilities/default.json` 只授予 `core:default` 与 `dialog:default`（原生文件对话框），未开放宽泛的文件系统/Shell 权限；`asset:` 协议只允许应用数据目录（`$APPLOCALDATA/**`），导入的本地图片需经 `allow_asset_path` 逐个授权；`tauri.conf.json` 设置了 CSP。
 
 ### Python Sidecar 桥接（Task 03）
 
@@ -422,6 +424,16 @@ pnpm tauri build --no-bundle    # 编译 Rust 桌面程序（不生成安装包�
 - 主题：`ThemeProvider` + `ThemeToggle`，支持深/浅/跟随系统，写入 `localStorage("mcsky-theme")`，首帧前由 `index.html` 内联脚本恢复，避免闪白。
 - 组件库展示页：应用顶部「组件库」标签，覆盖颜色 token、排版层级、按钮各状态、输入与选择控件、标签页、徽章、覆盖层、进度与可调整面板；键盘方向键可在标签间切换。
 - 对比度：关键正文组合均 ≥ 4.5:1（深色 foreground/background 17.45:1；浅色 17.06:1；muted 前景 7.48:1 / 4.55:1），校验方法与结果见 `reports/refactor/task-04-report.md`。
+
+### 工作台界面（Task 05）
+
+- 布局：顶部操作栏（导入图片 / 转换预览 / 生成材质包 / 面板显隐 / 工作流说明），中部三栏可拖动分栏（左=导入与图片设置，中=天空预览，右=检查器），底部状态栏（Sidecar 状态与 PID、当前任务阶段与进度、最近结果路径）。
+- 导入：按钮选择或把图片直接拖进窗口（Tauri 原生拖放事件，只接受 png/jpg/jpeg/webp）；导入后立即调用后端 `inspect_image` 并自动采用检测到的图片类型（需要手动确认时会显示警告徽标）。
+- 图片设置：图片类型（自动/360° 全景/立方体贴图/普通 3×2）与单面分辨率（256/512/1024/2048），修改后会自动重新转换并及时刷新右侧打包预估。
+- 转换与打包：转换结果展示 3×2 天空贴图、六面缩略图、接缝评分与最差边；右侧「资源包」「导出」标签可配置包名、MC 版本、输出目录、ZIP-only 与是否导出六面，并生成资源包。
+- 任务体验：长任务显示阶段、百分比与消息；「取消」会发送协议 `cancel_task` 并以取消错误结束，UI 保持可继续操作；错误在状态栏与对应面板中给出可读中文提示。
+- 持久化：图片类型、分辨率、天空参数、资源包设置、三栏宽度与面板显隐写入 `localStorage("mcsky-workspace")`；主题独立持久化。窗口关闭时后端会优雅退出，无孤儿进程。
+- 说明：中间「3D 实时预览」仍是占位（Task 06 迁移 Three.js），当前展示的是转换后的 3:2 天空贴图与六面结果。
 
 阶段报告与任务清单见 `reports/refactor/` 与 `tasks/refactor/`。
 

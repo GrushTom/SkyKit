@@ -4,17 +4,18 @@ import { useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { WorkspacePage } from "@/features/workspace/WorkspacePage";
 import { ShowcasePage } from "@/pages/showcase-page";
 import { StatusPage } from "@/pages/status-page";
 
-type PageKey = "status" | "showcase";
+type PageKey = "workspace" | "status" | "showcase";
 
 function isPageKey(value: string): value is PageKey {
-  return value === "status" || value === "showcase";
+  return value === "workspace" || value === "status" || value === "showcase";
 }
 
 export default function App(): React.JSX.Element {
-  const [page, setPage] = useState<PageKey>("status");
+  const [page, setPage] = useState<PageKey>("workspace");
 
   const handlePageChange = (value: string): void => {
     if (isPageKey(value)) {
@@ -42,25 +43,31 @@ export default function App(): React.JSX.Element {
         </div>
 
         <TabsList className="ml-4">
+          <TabsTrigger value="workspace">工作台</TabsTrigger>
           <TabsTrigger value="status">运行状态</TabsTrigger>
           <TabsTrigger value="showcase">组件库</TabsTrigger>
         </TabsList>
 
         <div className="ml-auto flex items-center gap-2">
-          <Badge variant="outline">v0.2.0 · Task 04</Badge>
+          <Badge variant="outline">v0.3.0 · Task 05</Badge>
           <ThemeToggle />
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-6xl px-6 py-5">
-          <TabsContent value="status" className="mt-0">
+      <main className="flex min-h-0 flex-1 flex-col">
+        <TabsContent value="workspace" className="m-0 flex min-h-0 flex-1 flex-col">
+          <WorkspacePage />
+        </TabsContent>
+        <TabsContent value="status" className="m-0 min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-6xl px-6 py-5">
             <StatusPage />
-          </TabsContent>
-          <TabsContent value="showcase" className="mt-0">
+          </div>
+        </TabsContent>
+        <TabsContent value="showcase" className="m-0 min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-6xl px-6 py-5">
             <ShowcasePage />
-          </TabsContent>
-        </div>
+          </div>
+        </TabsContent>
       </main>
 
       <footer className="flex shrink-0 items-center justify-between border-t border-border bg-card/50 px-6 py-2 text-xs text-muted-foreground">

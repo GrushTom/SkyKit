@@ -193,3 +193,18 @@
     transform: translateY(0);
   }
 }
+
+@layer utilities {
+  /* 透明图片的棋盘格底板，用于预览天空贴图与六面缩略图。 */
+  .preview-checker {
+    background-color: var(--card);
+    background-image:
+      linear-gradient(45deg, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 25%, transparent 25%),
+      linear-gradient(-45deg, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 75%),
+      linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+}
+

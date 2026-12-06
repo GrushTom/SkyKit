@@ -1,0 +1,267 @@
+/**
+ * 工作台领域类型与常量。
+ *
+ * 这些数值与 Python Core 的契约一一对应，是 UI 侧的镜像（不是第二份业务逻辑）：
+ * - 图片类型 / 单面分辨率 / MC 版本 / 混合模式 均来自 `python-backend/src/sky_backend/models/settings.py`。
+ * - 结果结构对应 `python-backend/src/sky_backend/services/results.py`。
+ * 改动任一侧时必须同步另一侧（协议契约由 Task 03 的 `backend_request` 承载）。
+ */
+
+export type ImageKindValue = "auto" | "equirectangular" | "cubemap" | "plain";
+
+export interface KindOption {
+  value: ImageKindValue;
+  label: string;
+}
+
+export const IMAGE_KINDS: readonly KindOption[] = [
+  { value: "auto", label: "自动检测" },
+  { value: "equirectangular", label: "360° 全景图 (2:1)" },
+  { value: "cubemap", label: "立方体贴图 (3:2)" },
+  { value: "plain", label: "普通图片 (3×2 六等分)" },
+];
+
+export const FACE_SIZES = [256, 512, 1024, 2048] as const;
+export type FaceSize = (typeof FACE_SIZES)[number];
+
+export interface McVersionOption {
+  version: string;
+  packFormat: number;
+}
+
+/** 镜像 Python `MC_VERSIONS`（1.8.9 使用 mcpatcher 旧布局，pack_format=1）。 */
+export const MC_VERSIONS: readonly McVersionOption[] = [
+  { version: "1.21.4", packFormat: 46 },
+  { version: "1.21.3", packFormat: 42 },
+  { version: "1.21.1", packFormat: 34 },
+  { version: "1.20.6", packFormat: 32 },
+  { version: "1.20.4", packFormat: 22 },
+  { version: "1.20.2", packFormat: 18 },
+  { version: "1.20.1", packFormat: 15 },
+  { version: "1.19.4", packFormat: 13 },
+  { version: "1.19.2", packFormat: 9 },
+  { version: "1.18.2", packFormat: 8 },
+  { version: "1.17.1", packFormat: 7 },
+  { version: "1.16.5", packFormat: 6 },
+  { version: "1.15.2", packFormat: 5 },
+  { version: "1.14.4", packFormat: 4 },
+  { version: "1.8.9", packFormat: 1 },
+];
+
+export const BLEND_MODES: readonly { value: string; label: string }[] = [
+  { value: "add", label: "add（叠加，推荐）" },
+  { value: "subtract", label: "subtract（减淡）" },
+  { value: "multiply", label: "multiply（正片叠底）" },
+  { value: "dodge", label: "dodge（颜色减淡）" },
+  { value: "burn", label: "burn（颜色加深）" },
+  { value: "screen", label: "screen（滤色）" },
+  { value: "replace", label: "replace（替换原版天空）" },
+  { value: "overlay", label: "overlay（叠加）" },
+  { value: "alpha", label: "alpha（透明混合）" },
+];
+
+export const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"] as const;
+
+export interface InspectInfo {
+  path: string;
+  format: string;
+  width: number;
+  height: number;
+  aspect_ratio: number;
+  kind: string;
+  kind_label: string;
+  confidence: number;
+  needs_user_choice: boolean;
+  suggested_face_size: number;
+  is_custom_sky: boolean;
+  notes: string[];
+  reasons: string[];
+}
+
+export interface SeamInfo {
+  face_a: string;
+  edge_a: string;
+  face_b: string;
+  edge_b: string;
+  mean_diff: number;
+  max_diff: number;
+}
+
+export interface ConvertInfo {
+  source: string;
+  output_dir: string;
+  kind: string;
+  kind_label: string;
+  face_size: number;
+  texture_width: number;
+  texture_height: number;
+  face_paths: Record<string, string>;
+  sky_path: string | null;
+  seam_score: number;
+  seams: SeamInfo[];
+  supersample: number;
+  notes: string[];
+}
+
+export interface PackPlanInfo {
+  pack_dir: string;
+  zip_path: string;
+  pack_format: number;
+  face_size: number;
+  texture_width: number;
+  texture_height: number;
+  estimated_zip_size: number;
+  layout: string;
+  layout_label: string;
+  zip_only: boolean;
+  entries: string[];
+}
+
+export interface PackBuildInfo {
+  pack_dir: string;
+  zip_path: string;
+  pack_format: number;
+  face_size: number;
+  layout: string;
+  layout_label: string;
+  files: string[];
+  zip_size: number;
+  warnings: string[];
+  zip_only: boolean;
+}
+
+export interface SkySettings {
+  blend: string;
+  rotate: boolean;
+  speed: number;
+  useFade: boolean;
+  startFadeIn: string;
+  endFadeIn: string;
+  startFadeOut: string;
+  endFadeOut: string;
+}
+
+export interface PackSettingsState {
+  name: string;
+  mcVersion: string;
+  outputDir: string;
+  zipOnly: boolean;
+  exportFaces: boolean;
+  exportSkyPng: boolean;
+}
+
+export const DEFAULT_SKY: SkySettings = {
+  blend: "add",
+  rotate: true,
+  speed: 1,
+  useFade: true,
+  startFadeIn: "06:00",
+  endFadeIn: "07:00",
+  startFadeOut: "18:00",
+  endFadeOut: "19:00",
+};
+
+export const DEFAULT_PACK: PackSettingsState = {
+  name: "MySkyPack",
+  mcVersion: "1.20.1",
+  outputDir: "",
+  zipOnly: true,
+  exportFaces: true,
+  exportSkyPng: true,
+};
+
+export type TaskKind = "convert" | "build";
+export type TaskStatus = "idle" | "running" | "success" | "error";
+
+export interface TaskState {
+  status: TaskStatus;
+  kind: TaskKind | null;
+  taskId: string | null;
+  stage: string;
+  progress: number;
+  message: string;
+  error: string | null;
+}
+
+export const IDLE_TASK: TaskState = {
+  status: "idle",
+  kind: null,
+  taskId: null,
+  stage: "",
+  progress: 0,
+  message: "",
+  error: null,
+};
+
+export interface LayoutState {
+  left: number;
+  center: number;
+  right: number;
+}
+
+export interface PanelVisibility {
+  left: boolean;
+  center: boolean;
+  right: boolean;
+}
+
+export const DEFAULT_LAYOUT: LayoutState = { left: 24, center: 48, right: 28 };
+export const DEFAULT_VISIBILITY: PanelVisibility = {
+  left: true,
+  center: true,
+  right: true,
+};
+
+export function packFormatFor(version: string): number {
+  return (
+    MC_VERSIONS.find((item) => item.version === version)?.packFormat ?? 15
+  );
+}
+
+export function isSupportedImagePath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return IMAGE_EXTENSIONS.some((extension) => lower.endsWith(extension));
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`;
+  const kib = bytes / 1024;
+  if (kib < 1024) return `${kib.toFixed(1)} KiB`;
+  return `${(kib / 1024).toFixed(2)} MiB`;
+}
+
+export function formatPercent(value: number): string {
+  return `${value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
+}
+
+export function faceLabel(face: string): string {
+  const labels: Record<string, string> = {
+    bottom: "底面",
+    top: "顶面",
+    east: "东面",
+    south: "南面",
+    west: "西面",
+    north: "北面",
+  };
+  return labels[face] ?? face;
+}
+
+export const FACE_ORDER = [
+  "bottom",
+  "top",
+  "east",
+  "south",
+  "west",
+  "north",
+] as const;
+
+export function createTaskId(prefix: string): string {
+  const random = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}-${random}`;
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  return "发生未知错误";
+}

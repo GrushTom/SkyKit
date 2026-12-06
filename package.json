@@ -1,7 +1,7 @@
 {
   "name": "mcsky-overlay-maker",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "MC 天空材质包工具 — Tauri 2 + React + TypeScript 前端工作区",
   "packageManager": "pnpm@10.28.0",
   "engines": {

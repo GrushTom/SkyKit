@@ -2,14 +2,16 @@ import {
   CircleHelp,
   Download,
   ImagePlus,
-  Scissors,
+  LayoutGrid,
+  Loader2,
   PanelLeft,
   PanelRight,
-  Loader2,
   Play,
   RotateCcw,
+  Scissors,
   X,
 } from "lucide-react";
+import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,11 +19,12 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
 
+import { useDockStore } from "../dock-store";
 import { useWorkspaceStore } from "../store";
 
 import { ImageAdjustDialog } from "./ImageAdjustDialog";
+
 export function ActionBar(): React.JSX.Element {
   const [adjustOpen, setAdjustOpen] = useState(false);
   const imagePath = useWorkspaceStore((state) => state.imagePath);
@@ -37,6 +40,7 @@ export function ActionBar(): React.JSX.Element {
   const cancelTask = useWorkspaceStore((state) => state.cancelTask);
   const clearImage = useWorkspaceStore((state) => state.clearImage);
   const togglePanel = useWorkspaceStore((state) => state.togglePanel);
+  const resetDockLayout = useDockStore((state) => state.resetDockLayout);
 
   const busy = task.status === "running" || imageLoading;
   const needsKindChoice = Boolean(inspect?.needs_user_choice) && kind === "auto";
@@ -46,26 +50,31 @@ export function ActionBar(): React.JSX.Element {
   const fileName = imagePath?.split(/[\\/]/).pop() ?? null;
 
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border bg-card/60 px-4 py-2">
+    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-background px-3 select-none">
+      {/* 左侧：导入与当前素材胶囊 */}
       <Button
         size="sm"
+        variant="secondary"
         onClick={() => {
           void importFromDialog();
         }}
         disabled={imageLoading}
       >
         {imageLoading ? (
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          <Loader2 className="animate-spin" aria-hidden="true" />
         ) : (
-          <ImagePlus className="size-4" aria-hidden="true" />
+          <ImagePlus aria-hidden="true" />
         )}
         导入图片
       </Button>
 
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1.5">
         {fileName ? (
-          <>
-            <span className="truncate text-xs text-muted-foreground" title={imagePath ?? undefined}>
+          <div className="flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-card px-2 py-0.5 shadow-xs">
+            <span
+              className="max-w-48 truncate text-xs font-medium text-foreground"
+              title={imagePath ?? undefined}
+            >
               {fileName}
             </span>
             {inspect ? (
@@ -78,14 +87,14 @@ export function ActionBar(): React.JSX.Element {
                 variant="ghost"
                 size="icon"
                 aria-label="移除当前图片"
-                className="size-7"
+                className="size-5"
                 onClick={clearImage}
                 disabled={busy}
               >
-                <X className="size-3.5" aria-hidden="true" />
+                <X className="size-3" aria-hidden="true" />
               </Button>
             </Tooltip>
-          </>
+          </div>
         ) : (
           <span className="text-xs text-muted-foreground">
             拖入图片或点击「导入图片」开始
@@ -93,104 +102,133 @@ export function ActionBar(): React.JSX.Element {
         )}
       </div>
 
-      <Separator orientation="vertical" className="mx-1 h-5" />
+      <Separator orientation="vertical" className="mx-1 h-4" />
 
-      <Tooltip
-        label={
-          needsKindChoice
-            ? "请先在左侧「图片设置」里选择图片类型"
-            : "把当前图片转换成 OptiFine 天空贴图"
-        }
-      >
-        <span>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              void convertImage();
-            }}
-            disabled={!canConvert}
-          >
-            <Play className="size-4" aria-hidden="true" />
-            转换预览
-          </Button>
-        </span>
-      </Tooltip>
+      {/* 中间：核心编辑与输出动作组 */}
+      <div className="flex items-center gap-1.5">
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setAdjustOpen(true);
+          }}
+          disabled={!imagePath || busy}
+          className="text-foreground"
+        >
+          <Scissors aria-hidden="true" />
+          调整图片
+        </Button>
 
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          setAdjustOpen(true);
-        }}
-        disabled={!imagePath || busy}
-      >
-        <Scissors className="size-4" aria-hidden="true" />
-        调整图片
-      </Button>
+        <Tooltip
+          label={
+            needsKindChoice
+              ? "请先在「图片设置」卡片里选择图片类型"
+              : "把当前图片转换成 OptiFine 天空贴图"
+          }
+        >
+          <span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                void convertImage();
+              }}
+              disabled={!canConvert}
+            >
+              <Play aria-hidden="true" />
+              转换预览
+            </Button>
+          </span>
+        </Tooltip>
 
-      <Button
-        size="sm"
-        onClick={() => {
-          void buildPack();
-        }}
-        disabled={!canBuild}
-      >
-        <Download className="size-4" aria-hidden="true" />
-        生成材质包
-      </Button>
+        <Button
+          size="sm"
+          variant="default"
+          onClick={() => {
+            void buildPack();
+          }}
+          disabled={!canBuild}
+        >
+          <Download aria-hidden="true" />
+          生成材质包
+        </Button>
+      </div>
 
+      {/* 进行中的任务反馈 */}
       {task.status === "running" ? (
-        <>
-          <Badge variant="outline">任务 {taskKindLabel(task.kind)}</Badge>
+        <div className="ml-1 flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1">
+          <Badge variant="outline">{taskKindLabel(task.kind)}</Badge>
           <Progress
             value={task.progress}
             aria-label="任务进度"
-            className="w-36"
+            className="h-1 w-28"
           />
-          <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
+          <span className="w-8 text-right font-mono text-[11px] tabular-nums text-foreground">
             {Math.round(task.progress)}%
           </span>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
+            className="h-5 px-1.5 text-[11px]"
             onClick={() => {
               void cancelTask();
             }}
           >
-            <RotateCcw className="size-4" aria-hidden="true" />
+            <RotateCcw className="size-3" aria-hidden="true" />
             取消
           </Button>
-        </>
+        </div>
       ) : null}
 
       <ImageAdjustDialog open={adjustOpen} onOpenChange={setAdjustOpen} />
 
+      {/* 右侧：面板显隐、重置布局与帮助 */}
       <div className="ml-auto flex items-center gap-1">
-        <Tooltip label={visible.left ? "隐藏左侧面板" : "显示左侧面板"}>
+        <Tooltip label={visible.left ? "隐藏左侧停靠槽" : "显示左侧停靠槽"}>
           <Button
-            variant={visible.left ? "ghost" : "outline"}
+            variant="ghost"
             size="icon"
             aria-label={visible.left ? "隐藏左侧面板" : "显示左侧面板"}
-            className={cn("size-8", !visible.left && "text-muted-foreground")}
+            aria-pressed={visible.left}
+            className={cn(
+              visible.left
+                ? "bg-primary-soft text-primary"
+                : "text-muted-foreground",
+            )}
             onClick={() => {
               togglePanel("left");
             }}
           >
-            <PanelLeft className="size-4" aria-hidden="true" />
+            <PanelLeft aria-hidden="true" />
           </Button>
         </Tooltip>
-        <Tooltip label={visible.right ? "隐藏右侧检查器" : "显示右侧检查器"}>
+        <Tooltip label={visible.right ? "隐藏右侧停靠槽" : "显示右侧停靠槽"}>
           <Button
-            variant={visible.right ? "ghost" : "outline"}
+            variant="ghost"
             size="icon"
             aria-label={visible.right ? "隐藏右侧检查器" : "显示右侧检查器"}
-            className={cn("size-8", !visible.right && "text-muted-foreground")}
+            aria-pressed={visible.right}
+            className={cn(
+              visible.right
+                ? "bg-primary-soft text-primary"
+                : "text-muted-foreground",
+            )}
             onClick={() => {
               togglePanel("right");
             }}
           >
-            <PanelRight className="size-4" aria-hidden="true" />
+            <PanelRight aria-hidden="true" />
+          </Button>
+        </Tooltip>
+        <Tooltip label="重置卡片停靠布局">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="重置卡片停靠布局"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={resetDockLayout}
+          >
+            <LayoutGrid aria-hidden="true" />
           </Button>
         </Tooltip>
         <Tooltip label="工作流说明">
@@ -198,15 +236,15 @@ export function ActionBar(): React.JSX.Element {
             variant="ghost"
             size="icon"
             aria-label="工作流说明"
-            className="size-8"
+            className="text-muted-foreground hover:text-foreground"
             onClick={() => {
               useWorkspaceStore.setState({
                 lastAction:
-                  "工作流：导入图片 → 转换预览 → 调整参数 → 生成材质包（ZIP 可直接放入 resourcepacks）",
+                  "工作流：导入图片 → 调整比例（可选）→ 转换预览 → 生成材质包（卡片支持拖拽重排与浮出）",
               });
             }}
           >
-            <CircleHelp className="size-4" aria-hidden="true" />
+            <CircleHelp aria-hidden="true" />
           </Button>
         </Tooltip>
       </div>

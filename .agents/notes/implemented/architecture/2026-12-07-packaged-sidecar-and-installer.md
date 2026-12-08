@@ -19,8 +19,9 @@ Task 08 交付的 Tauri 发布候选虽然功能验证通过，但发布形态�
 - Rust 生产解析顺序（`SidecarConfig::resolve`）：`MCSKY_BACKEND_EXE` → 随包资源
   `<exe dir>/resources/backend/sky-backend.exe`（兼容 `backend/` 与 `../Resources/backend`）→ 开发模式。
   保留环境变量覆盖用于诊断与测试。
-- 安装包：NSIS、`installMode=currentUser`（安装到 `%LOCALAPPDATA%\mcSky Overlay Maker`，无需管理员）、
-  中英双语、`bundle.active=true`、`targets=["nsis"]`；应用仍为 0.5.0，未签名。
+- 安装包：NSIS、`installMode=currentUser`（安装到 `%LOCALAPPDATA%\SkyKit`，无需管理员）、
+  中英双语、`bundle.active=true`、`targets=["nsis"]`；应用 0.5.2 起产品名与标识统一为 SkyKit，未签名
+  （见 [2026-12-08-skykit-rebrand.md](2026-12-08-skykit-rebrand.md)）。
 - 验收采用“环境模拟”的干净环境：清空子进程环境变量、`PATH` 仅保留 `System32`，验证启动、Sidecar、
   首次转换、卸载；因为没有独立干净 VM，在报告中明确标注这一限制。
 

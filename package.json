@@ -1,22 +1,22 @@
 {
-  "name": "mcsky-overlay-maker",
+  "name": "skykit",
   "private": true,
-  "version": "0.5.0",
-  "description": "MC 天空材质包工具 — Tauri 2 + React + TypeScript 前端工作区",
+  "version": "0.5.2",
+  "description": "SkyKit — Tauri 2 + React + TypeScript 前端工作区",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=20.19.0",
     "pnpm": ">=10.0.0"
   },
   "scripts": {
-    "dev": "pnpm --filter @mcsky/desktop dev",
-    "build": "pnpm --filter @mcsky/desktop build",
+    "dev": "pnpm --filter @skykit/desktop dev",
+    "build": "pnpm --filter @skykit/desktop build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
     "test": "pnpm -r --if-present test",
     "format": "prettier --write \"apps/**/*.{ts,tsx,css,html,json}\"",
     "format:check": "prettier --check \"apps/**/*.{ts,tsx,css,html,json}\"",
-    "tauri": "pnpm --filter @mcsky/desktop tauri"
+    "tauri": "pnpm --filter @skykit/desktop tauri"
   },
   "devDependencies": {
     "prettier": "^3.6.0",

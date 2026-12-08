@@ -3,5 +3,15 @@
   "identifier": "default",
   "description": "最小权限：核心窗口能力 + 原生文件对话框（Task 05 导入/选择输出目录）。Sidecar 与业务能力由自定义命令承担，不额外开放。",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "dialog:default"
+  ]
 }

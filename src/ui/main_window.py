@@ -73,7 +73,7 @@ from ui.settings_panel import SettingsPanel
 from utils.image_utils import ImageError, human_size
 from utils.validation import sanitize_file_stem, sanitize_pack_name, validate_pack_name
 
-APP_TITLE = "MC 天空材质包工具"
+APP_TITLE = "SkyKit"
 APP_VERSION = "1.4.0"
 
 #: 项目主页 / 反馈渠道

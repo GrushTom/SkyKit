@@ -278,15 +278,15 @@ export function ImageAdjustDialog({
           <Badge variant={adjusted ? "warning" : "secondary"}>
             {adjusted ? "当前为调整后图片" : "当前为原图"}
           </Badge>
-          <span>{zoomPercentText(zoom)}</span>
-          {box ? <span>选区 {boxSizeText(box)}</span> : null}
+          <span className="font-mono tabular-nums text-foreground">{zoomPercentText(zoom)}</span>
+          {box ? <span className="font-mono tabular-nums">选区 {boxSizeText(box)}</span> : null}
         </div>
 
         <Separator />
 
         <div
           ref={scrollRef}
-          className="relative flex max-h-[52vh] min-h-40 overflow-auto rounded-md border border-border bg-black/60"
+          className="relative flex max-h-[54vh] min-h-40 overflow-auto rounded-md border border-border bg-canvas"
         >
           {imageUrl ? (
             <div

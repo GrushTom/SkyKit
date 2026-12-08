@@ -340,7 +340,7 @@ def sky_properties_text(properties: SkyProperties) -> str:
             "# 04:00-06:00 为黎明柔和过渡（OptiFine 要求四段时长之和为 24000，无法做到严格 24h 恒亮）。",
         ]
     lines = [
-        "# OptiFine 自定义天空配置（由 MC 天空材质包工具生成）",
+        "# OptiFine 自定义天空配置（由 SkyKit 生成）",
         *fade_comment,
         f"source={source}",
         f"blend={props.blend}",

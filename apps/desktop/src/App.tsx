@@ -1,13 +1,16 @@
-import { Cloud, Code, Globe, MessageCircle, Play } from "lucide-react";
+import { Cloud, Code, Globe, LayoutGrid, MessageCircle, Play } from "lucide-react";
 import { useState } from "react";
 
+import { AccentPicker } from "@/components/accent-picker";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button } from "@/components/ui/button";
-import { Tooltip } from "@/components/ui/tooltip";
-import { openExternalUrl } from "@/lib/backend";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip } from "@/components/ui/tooltip";
+import { WindowControls } from "@/components/window-controls";
+import { useDockStore } from "@/features/workspace/dock-store";
 import { WorkspacePage } from "@/features/workspace/WorkspacePage";
+import { isTauriRuntime, openExternalUrl } from "@/lib/backend";
 import { ShowcasePage } from "@/pages/showcase-page";
 import { StatusPage } from "@/pages/status-page";
 
@@ -29,11 +32,19 @@ function isPageKey(value: string): value is PageKey {
 
 export default function App(): React.JSX.Element {
   const [page, setPage] = useState<PageKey>("workspace");
+  const resetDockLayout = useDockStore((state) => state.resetDockLayout);
 
   const handlePageChange = (value: string): void => {
     if (isPageKey(value)) {
       setPage(value);
     }
+  };
+
+  const handleTitlebarDoubleClick = (): void => {
+    if (!isTauriRuntime()) return;
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize())
+      .catch(() => undefined);
   };
 
   const activePage: PageKey = !showDevPages && page !== "workspace" ? "workspace" : page;
@@ -42,47 +53,109 @@ export default function App(): React.JSX.Element {
     <Tabs
       value={activePage}
       onValueChange={handlePageChange}
-      className="flex h-full min-h-0 flex-col bg-background"
+      className="flex h-full min-h-0 flex-col bg-canvas text-foreground"
     >
-      <header className="flex shrink-0 items-center gap-4 border-b border-border bg-card/70 px-6 py-3">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Cloud className="size-5" aria-hidden="true" />
+      {/* 36px 自绘无边框标题栏（遵循 ALL_UI_SPEC） */}
+      <header
+        data-tauri-drag-region
+        onDoubleClick={handleTitlebarDoubleClick}
+        className="flex h-9 shrink-0 items-center border-b border-border bg-titlebar pl-3 select-none"
+      >
+        {/* 左侧：SkyKit 品牌标识 + 版本号 + 快捷布局重置 */}
+        <div className="flex shrink-0 items-center gap-2" data-tauri-drag-region>
+          <span
+            className="flex size-5 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-xs"
+            data-tauri-drag-region
+          >
+            <Cloud className="size-3" strokeWidth={2} aria-hidden="true" />
           </span>
-          <div className="flex flex-col">
-            <span className="text-lg font-semibold leading-tight">MC 天空材质包工具</span>
-            <span className="text-xs text-muted-foreground">
-              立方体贴图 · 1.8.9 兼容 · CTS 六面导出
-            </span>
-          </div>
+          <span
+            className="text-[13px] font-semibold tracking-tight text-foreground"
+            data-tauri-drag-region
+          >
+            SkyKit
+          </span>
+          <Badge
+            variant="outline"
+            className="h-4.5 px-1.5 font-mono text-[10px] text-muted-foreground"
+          >
+            v{__APP_VERSION__}
+          </Badge>
+
+          <span className="mx-0.5 h-3.5 w-px bg-border" aria-hidden="true" />
+
+          <Tooltip label="重置所有卡片停靠位置与折叠状态">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              onClick={resetDockLayout}
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+              }}
+            >
+              <LayoutGrid className="size-3" aria-hidden="true" />
+              重置布局
+            </Button>
+          </Tooltip>
         </div>
 
-        {showDevPages ? (
-          <TabsList className="ml-4">
-            <TabsTrigger value="workspace">工作台</TabsTrigger>
-            <TabsTrigger value="status">运行状态</TabsTrigger>
-            <TabsTrigger value="showcase">组件库</TabsTrigger>
-          </TabsList>
-        ) : null}
+        {/* 中间：可拖拽空白区（仅 DEV 展示开发期页面切换） */}
+        <div
+          data-tauri-drag-region
+          className="flex min-w-6 flex-1 items-center justify-center px-2"
+        >
+          {showDevPages ? (
+            <div
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+              }}
+            >
+              <TabsList className="h-6.5 bg-muted/80 p-0.5">
+                <TabsTrigger value="workspace" className="h-5.5 px-2.5 text-[11px]">
+                  工作台
+                </TabsTrigger>
+                <TabsTrigger value="status" className="h-5.5 px-2.5 text-[11px]">
+                  运行状态
+                </TabsTrigger>
+                <TabsTrigger value="showcase" className="h-5.5 px-2.5 text-[11px]">
+                  组件库
+                </TabsTrigger>
+              </TabsList>
+            </div>
+          ) : null}
+        </div>
 
-        <div className="ml-auto flex items-center gap-2">
-          {EXTERNAL_LINKS.map((link) => (
-            <Tooltip key={link.url} label={link.label}>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={link.label}
-                className="size-8"
-                onClick={() => {
-                  void openExternalUrl(link.url);
-                }}
-              >
-                <link.icon className="size-4" aria-hidden="true" />
-              </Button>
-            </Tooltip>
-          ))}
-          <Badge variant="outline">v{__APP_VERSION__}</Badge>
-          <ThemeToggle />
+        {/* 右侧：外链 + 主题色板 + 明暗切换 + 自绘窗口三键 */}
+        <div
+          className="flex shrink-0 items-center"
+          onDoubleClick={(event) => {
+            event.stopPropagation();
+          }}
+        >
+          <div className="flex items-center gap-0.5 pr-1.5">
+            {EXTERNAL_LINKS.map((link) => (
+              <Tooltip key={link.url} label={link.label}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={link.label}
+                  className="size-7 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  onClick={() => {
+                    void openExternalUrl(link.url);
+                  }}
+                >
+                  <link.icon className="size-3.5" aria-hidden="true" />
+                </Button>
+              </Tooltip>
+            ))}
+            <span className="mx-1 h-3.5 w-px bg-border" aria-hidden="true" />
+            <AccentPicker />
+            <ThemeToggle />
+          </div>
+
+          <span className="h-4 w-px bg-border" aria-hidden="true" />
+          <WindowControls />
         </div>
       </header>
 
@@ -91,25 +164,20 @@ export default function App(): React.JSX.Element {
           <WorkspacePage />
         </TabsContent>
         {showDevPages ? (
-          <TabsContent value="status" className="m-0 min-h-0 flex-1 overflow-y-auto">
+          <TabsContent value="status" className="m-0 min-h-0 flex-1 overflow-y-auto bg-background">
             <div className="mx-auto w-full max-w-6xl px-6 py-5">
               <StatusPage />
             </div>
           </TabsContent>
         ) : null}
         {showDevPages ? (
-          <TabsContent value="showcase" className="m-0 min-h-0 flex-1 overflow-y-auto">
+          <TabsContent value="showcase" className="m-0 min-h-0 flex-1 overflow-y-auto bg-background">
             <div className="mx-auto w-full max-w-6xl px-6 py-5">
               <ShowcasePage />
             </div>
           </TabsContent>
         ) : null}
       </main>
-
-      <footer className="flex shrink-0 items-center justify-between border-t border-border bg-card/50 px-6 py-2 text-xs text-muted-foreground">
-        <span>全部本地处理 · 图片不会上传 · 支持 PNG / JPG / JPEG / WebP</span>
-        <span>MC 1.8.9 – 1.21.4 · OptiFine 自定义天空</span>
-      </footer>
     </Tabs>
   );
 }

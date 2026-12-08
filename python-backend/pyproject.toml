@@ -1,4 +1,4 @@
-[build-system]
+﻿[build-system]
 requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
@@ -9,7 +9,7 @@ description = "MC 天空材质包 Python Core（无 Qt 依赖，供 Tauri Sideca
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "MCSkyOverlayMaker" }]
+authors = [{ name = "SkyKit" }]
 keywords = ["minecraft", "optifine", "custom-sky", "cubemap", "backend"]
 classifiers = [
     "Development Status :: 4 - Beta",

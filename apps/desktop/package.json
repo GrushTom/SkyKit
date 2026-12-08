@@ -1,5 +1,5 @@
 {
-  "name": "@mcsky/desktop",
+  "name": "@skykit/desktop",
   "private": true,
   "version": "0.5.2",
   "type": "module",

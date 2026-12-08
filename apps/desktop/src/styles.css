@@ -1,10 +1,12 @@
 @import "tailwindcss";
 
 /*
- * 设计 Token（Task 04）
+ * SkyKit 设计 Token 体系（遵循 docs/ALL_UI_SPEC.md.md）
  *
- * 来源：旧 Qt 应用的 `src/ui/theme/tokens.py`，命名沿用 shadcn/ui 的语义变量。
- * 所有组件与页面只能通过这里的 token 或 Tailwind 主题工具类取色，禁止硬编码。
+ * 1. 明/暗双套中性工作台基底（SkyKit Light / SkyKit Dark），避免偏色干扰天空贴图判断。
+ * 2. 清晰表面层级：canvas(槽位底色) < titlebar/background < panel < card/card-header < elevated/popover。
+ * 3. 动态自定义主题色（--primary / --primary-hover / --primary-foreground / --primary-soft / --ring）
+ *    由 ThemeProvider 运行时根据用户色板计算并写入 :root。
  */
 
 @custom-variant dark (&:is(.dark *));
@@ -12,87 +14,125 @@
 :root {
   color-scheme: light;
 
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  /* 表面层级（SkyKit Light） */
+  --canvas: #e6e9ef;
+  --titlebar: #f1f3f7;
+  --background: #eef0f4;
+  --panel: #f5f7fa;
+  --foreground: #161a22;
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-header: #f7f9fc;
+  --card-foreground: #161a22;
+  --elevated: #ffffff;
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  --primary: #0f172a;
-  --primary-foreground: #f8fafc;
-  --primary-hover: #1e293b;
-  --secondary: #f1f5f9;
-  --secondary-foreground: #0f172a;
-  --secondary-hover: #e2e8f0;
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
-  --accent: #e2e8f0;
-  --accent-foreground: #0f172a;
-  --destructive: #b91c1c;
-  --destructive-foreground: #fef2f2;
-  --destructive-hover: #991b1b;
+  --popover-foreground: #161a22;
+  --surface-hover: #e3e7ef;
+
+  /* 动态主题主色（默认天空蓝，运行时由用户自定义覆盖） */
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --primary-hover: #2563eb;
+  --primary-soft: rgba(59, 130, 246, 0.14);
+
+  /* 次级与中性控件 */
+  --secondary: #e7ebf2;
+  --secondary-foreground: #1e2430;
+  --secondary-hover: #dce2ec;
+  --muted: #eceff4;
+  --muted-foreground: #5b6475;
+  --accent: #e3e7ef;
+  --accent-foreground: #161a22;
+
+  /* 状态语义色 */
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --destructive-hover: #b91c1c;
   --success: #15803d;
   --warning: #b45309;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
+
+  /* 边框、输入槽与焦点环 */
+  --border: #d9dfe8;
+  --border-strong: #c3cbd8;
   --input: #ffffff;
-  --input-foreground: #0f172a;
-  --ring: #0ea5e9;
-  --overlay: rgba(15, 23, 42, 0.35);
-  --shadow: rgba(15, 23, 42, 0.12);
+  --input-foreground: #161a22;
+  --ring: #3b82f6;
+  --overlay: rgba(15, 23, 42, 0.42);
+  --shadow: rgba(15, 23, 42, 0.14);
 
   /* 尺寸与动效 Token */
-  --radius: 8px;
-  --motion-fast: 120ms;
+  --radius: 6px;
+  --motion-fast: 110ms;
   --motion-base: 160ms;
-  --motion-slow: 200ms;
+  --motion-slow: 220ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
 .dark {
   color-scheme: dark;
 
-  --background: #0b0f17;
-  --foreground: #f4f4f5;
-  --card: #111827;
-  --card-foreground: #f4f4f5;
-  --popover: #161d2b;
-  --popover-foreground: #f4f4f5;
-  --primary: #e4e4e7;
-  --primary-foreground: #0b0f17;
-  --primary-hover: #fafafa;
-  --secondary: #1b2432;
-  --secondary-foreground: #e4e4e7;
-  --secondary-hover: #232e40;
-  --muted: #1a2230;
-  --muted-foreground: #94a3b8;
-  --accent: #223047;
-  --accent-foreground: #f4f4f5;
-  --destructive: #ef4444;
-  --destructive-foreground: #fef2f2;
-  --destructive-hover: #dc2626;
-  --success: #22c55e;
-  --warning: #f59e0b;
-  --border: #243041;
-  --border-strong: #334155;
-  --input: #0f1622;
-  --input-foreground: #f4f4f5;
-  --ring: #38bdf8;
-  --overlay: rgba(0, 0, 0, 0.55);
-  --shadow: rgba(0, 0, 0, 0.45);
+  /* 表面层级（SkyKit Dark — 参考 Blockbench 深灰工作台） */
+  --canvas: #121417;
+  --titlebar: #181b20;
+  --background: #16191e;
+  --panel: #1a1d23;
+  --foreground: #eceff4;
+  --card: #20242b;
+  --card-header: #252a33;
+  --card-foreground: #eceff4;
+  --elevated: #282d37;
+  --popover: #242933;
+  --popover-foreground: #eceff4;
+  --surface-hover: #303642;
+
+  /* 动态主题主色（默认天空蓝，运行时由用户自定义覆盖） */
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --primary-hover: #60a5fa;
+  --primary-soft: rgba(59, 130, 246, 0.18);
+
+  /* 次级与中性控件 */
+  --secondary: #282d37;
+  --secondary-foreground: #e5e9f0;
+  --secondary-hover: #323846;
+  --muted: #22262e;
+  --muted-foreground: #96a0b0;
+  --accent: #303642;
+  --accent-foreground: #f4f6fa;
+
+  /* 状态语义色 */
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --destructive-hover: #cf353a;
+  --success: #30a46c;
+  --warning: #f5a623;
+
+  /* 发丝边框、输入槽与焦点环 */
+  --border: #2c323d;
+  --border-strong: #3c4452;
+  --input: #171a20;
+  --input-foreground: #eceff4;
+  --ring: #3b82f6;
+  --overlay: rgba(0, 0, 0, 0.68);
+  --shadow: rgba(0, 0, 0, 0.55);
 }
 
-/* 把 token 映射为 Tailwind 主题工具类：bg-background / text-foreground / border-border … */
 @theme inline {
+  --color-canvas: var(--canvas);
+  --color-titlebar: var(--titlebar);
   --color-background: var(--background);
+  --color-panel: var(--panel);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-card-header: var(--card-header);
   --color-card-foreground: var(--card-foreground);
+  --color-elevated: var(--elevated);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-surface-hover: var(--surface-hover);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary-hover: var(--secondary-hover);
@@ -114,28 +154,30 @@
 
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 4px);
-  --radius-xl: calc(var(--radius) + 8px);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 6px);
 
-  --font-sans: "Microsoft YaHei UI", "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+  --font-sans: "Inter", "Microsoft YaHei UI", "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", "SFMono-Regular", monospace;
 
-  /* 字号：11 / 12 / 13 / 15 / 18 / 22 px */
+  /* 桌面高密度字号体系 */
   --text-xs: 0.6875rem;
   --text-xs--line-height: 1rem;
   --text-sm: 0.75rem;
   --text-sm--line-height: 1.125rem;
   --text-base: 0.8125rem;
   --text-base--line-height: 1.25rem;
-  --text-lg: 0.9375rem;
+  --text-lg: 0.875rem;
   --text-lg--line-height: 1.375rem;
-  --text-xl: 1.125rem;
+  --text-xl: 1rem;
   --text-xl--line-height: 1.5rem;
-  --text-2xl: 1.375rem;
+  --text-2xl: 1.25rem;
   --text-2xl--line-height: 1.75rem;
 
-  --shadow-card: 0 1px 2px var(--shadow);
-  --shadow-popover: 0 8px 24px var(--shadow);
+  --shadow-card: 0 1px 3px var(--shadow);
+  --shadow-popover: 0 12px 32px var(--shadow);
+  --shadow-hud: 0 8px 28px var(--shadow);
+  --shadow-floating: 0 16px 40px var(--shadow);
 
   --animate-fade-in: fade-in var(--motion-base) var(--ease-standard);
 }
@@ -151,26 +193,45 @@
   body,
   #root {
     height: 100%;
+    overflow: hidden;
   }
 
   body {
     margin: 0;
-    background-color: var(--background);
+    background-color: var(--canvas);
     color: var(--foreground);
     font-family: var(--font-sans);
     font-size: var(--text-base);
-    line-height: 1.5;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
 
   ::selection {
-    background-color: color-mix(in srgb, var(--ring) 32%, transparent);
+    background-color: color-mix(in srgb, var(--primary) 30%, transparent);
   }
 
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted-foreground) 32%, transparent);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -195,28 +256,24 @@
 }
 
 @layer utilities {
-  /* 透明图片的棋盘格底板，用于预览天空贴图与六面缩略图。 */
   .preview-checker {
-    background-color: var(--card);
+    background-color: var(--canvas);
     background-image:
-      linear-gradient(45deg, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 25%, transparent 25%),
-      linear-gradient(-45deg, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 75%),
-      linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 75%);
+      linear-gradient(45deg, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 25%, transparent 25%),
+      linear-gradient(-45deg, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 75%),
+      linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 75%);
     background-size: 16px 16px;
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   }
-}
 
-@layer utilities {
-  /* 3D 预览容器的三种背景模式（对应旧预览页的 checker / black / gradient）。 */
   .sky-bg-checker {
-    background-color: var(--card);
+    background-color: var(--canvas);
     background-image:
-      linear-gradient(45deg, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 25%, transparent 25%),
-      linear-gradient(-45deg, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 75%),
-      linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 75%);
+      linear-gradient(45deg, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 25%, transparent 25%),
+      linear-gradient(-45deg, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 75%),
+      linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 75%);
     background-size: 16px 16px;
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   }
@@ -226,7 +283,7 @@
   }
 
   .sky-bg-gradient {
-    background: radial-gradient(circle at 50% 30%, #1b2432 0%, #0b0f17 72%);
+    background: radial-gradient(circle at 50% 30%, #262933 0%, #101217 75%);
   }
 
   .sky-preview-canvas {
@@ -238,28 +295,34 @@
     touch-action: none;
   }
 
-  /* 轻量 range 滑块（亮度 / 天空旋转）。 */
   .range-slider {
     appearance: none;
-    height: 20px;
+    height: 18px;
     background: transparent;
     cursor: pointer;
   }
 
   .range-slider::-webkit-slider-runnable-track {
-    height: 4px;
+    height: 2px;
     border-radius: 999px;
-    background: var(--secondary);
+    background: var(--border-strong);
   }
 
   .range-slider::-webkit-slider-thumb {
     appearance: none;
-    margin-top: -6px;
-    height: 16px;
-    width: 16px;
-    border: 0;
+    margin-top: -5px;
+    height: 12px;
+    width: 12px;
+    border: 2px solid var(--card);
     border-radius: 999px;
     background: var(--primary);
+    transition: transform var(--motion-fast) var(--ease-standard),
+      background-color var(--motion-fast) var(--ease-standard);
+  }
+
+  .range-slider:hover::-webkit-slider-thumb {
+    transform: scale(1.15);
+    background: var(--primary-hover);
   }
 
   .range-slider:focus-visible::-webkit-slider-thumb {

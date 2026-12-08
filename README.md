@@ -355,8 +355,8 @@ python -m pytest -q
   超大图片拒绝、最大单面分辨率、后端崩溃检测、WebGL 上下文丢失与清理。
 - 桌面端（Tauri + React）测试：
   ```powershell
-  pnpm --filter @mcsky/desktop test:unit   # Vitest，37 个用例
-  pnpm --filter @mcsky/desktop test:e2e    # Playwright（系统 Edge），6 个用例
+  pnpm --filter @skykit/desktop test:unit   # Vitest，37 个用例
+  pnpm --filter @skykit/desktop test:e2e    # Playwright（系统 Edge），6 个用例
   cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml  # Rust 集成测试，7 个
   ```
 - 覆盖率与详细结果见 `reports/refactor/test-report.md`；具体用例数量以实际运行输出为准。
@@ -481,9 +481,9 @@ powershell -ExecutionPolicy Bypass -File build_exe.ps1
 - 未安装 PyInstaller 时无法真正打包，脚本会直接给出安装命令并退出。
 - `mcsky.spec` 会把 `assets/preview` 下的预览页面、`assets/icons` 内的图标资源一并打包，并把 `assets/icons/app_icon.png` 作为 EXE 图标；如果替换图标，直接覆盖该 png 即可（PyInstaller 会自动转换成 .ico）。`PySide6.QtSvg` 已显式列入 `hiddenimports`，因为 SVG 图标是运行时动态渲染的，静态分析发现不了。
 
-## Windows 安装包（Tauri 发布 0.5.1）
+## Windows 安装包（Tauri 发布 SkyKit 0.5.2）
 
-Tauri 版本（`apps/desktop`）使用 **PyInstaller onedir 打包的 Python Sidecar + NSIS 安装包**，最终用户无需安装 Python / Node / Qt。当前为**未签名**的正式发布（GitHub Release v0.5.1）。
+Tauri 版本（`apps/desktop`）使用 **PyInstaller onedir 打包的 Python Sidecar + NSIS 安装包**，最终用户无需安装 Python / Node / Qt。产品名、安装标识、窗口标题、卸载注册表项统一为 **SkyKit**（0.5.1 及更早版本仍名为 `mcSky Overlay Maker`，两者可并存，需手动卸载旧版）。
 
 构建步骤（在仓库根目录执行）：
 
@@ -494,15 +494,15 @@ Tauri 版本（`apps/desktop`）使用 **PyInstaller onedir 打包的 Python Sid
 Remove-Item apps\desktop\src-tauri\resources\backend -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item python-backend\dist\sky-backend apps\desktop\src-tauri\resources\backend -Recurse
 # 3. 构建安装包（需要 Rust MSVC 工具链与 pnpm）
-pnpm --filter @mcsky/desktop tauri build
+pnpm --filter @skykit/desktop tauri build
 ```
 
-- 产物：`apps/desktop/src-tauri/target/release/bundle/nsis/mcSky Overlay Maker_0.5.1_x64-setup.exe`
-- 0.5.1 安装包：20,009,819 B，SHA-256 `907182811D5882E0F8065EBF6F454B889A3159E06E450DC1E5E36C96F089D440`
-- 参考体积：sidecar 目录约 63.5 MB，安装包约 19.1 MiB，安装后约 64.4 MB（111 个文件）。
+- 产物：`apps/desktop/src-tauri/target/release/bundle/nsis/SkyKit_0.5.2_x64-setup.exe`
+- SkyKit 0.5.2 安装包：20,016,561 B，SHA-256 `E101C235AA8FB36577E654DFC00C18155009EFD5F9DC458DEBBB3405EFE9EE07`
+- 主程序：`skykit-desktop.exe`（3,952,128 B，`ProductName=SkyKit`）；参考体积：sidecar 目录约 63.5 MB，安装包约 19.1 MiB。
+- 安装位置：`%LOCALAPPDATA%\SkyKit`（按用户安装，无需管理员权限）；卸载后不会删除
+  `%LOCALAPPDATA%\com.grushtom.skykit` 下的用户数据。旧版（`mcSky Overlay Maker` / `com.grushtom.mcskyoverlaymaker`）不受影响，需手动卸载。
 - 0.5.1 修复了安装版因 CSP 未放行 `http://asset.localhost` 导致导入图片与生成贴图不显示的问题；生产构建设置 `security.csp` 时必须保留 `img-src` 中的该来源（详见 `reports/refactor/release-notes-0.5.1.md` 与 `.agents/notes/implemented/bug-fix/2026-12-07-release-csp-asset-images.md`）。
-- 安装位置：`%LOCALAPPDATA%\mcSky Overlay Maker`（按用户安装，无需管理员权限）；卸载后不会删除
-  `%LOCALAPPDATA%\com.grushtom.mcskyoverlaymaker` 下的用户数据。
 - 运行要求：Windows 10/11 64 位 + WebView2 Runtime（系统通常自带）。
 - 运行时会按 `MCSKY_BACKEND_EXE` → 安装目录 `resources/backend/sky-backend.exe` → 开发仓库的顺序查找后端。
 - 安装/卸载、纯净环境启动、Unicode 路径、后端缺失降级等验证记录见 `reports/refactor/task-09-report.md`，

@@ -281,7 +281,7 @@ def pack_layout_for(version: str) -> PackLayout:
 # ---------------------------------------------------------------------------
 
 DEFAULT_PACK_NAME = "MySkyPack"
-DEFAULT_PACK_DESCRIPTION = "由 MC 天空材质包工具生成的 OptiFine 自定义天空"
+DEFAULT_PACK_DESCRIPTION = "由 SkyKit 生成的 OptiFine 自定义天空"
 
 
 @dataclass

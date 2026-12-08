@@ -18,7 +18,7 @@ use tauri::{Manager, State};
 
 use crate::backend::{BackendManager, BackendStatus, TauriEventSink};
 
-const APP_NAME: &str = "MC 天空材质包工具";
+const APP_NAME: &str = "SkyKit";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Serialize)]

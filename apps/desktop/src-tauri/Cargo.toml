@@ -1,14 +1,14 @@
 [package]
-name = "mcsky-desktop"
+name = "skykit-desktop"
 version = "0.5.2"
-description = "MC 天空材质包工具 — Tauri 2 桌面外壳"
+description = "SkyKit — Tauri 2 桌面外壳"
 authors = ["GrushTom"]
 edition = "2021"
 rust-version = "1.77.2"
 license = "MIT"
 
 [lib]
-name = "mcsky_desktop_lib"
+name = "skykit_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

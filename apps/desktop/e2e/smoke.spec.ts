@@ -14,7 +14,7 @@ test.describe("浏览器预览冒烟", () => {
 
     await page.goto("/");
 
-    await expect(page).toHaveTitle(/MC 天空材质包工具/);
+    await expect(page).toHaveTitle(/SkyKit/);
     await expect(page.getByRole("tab", { name: "工作台" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "运行状态" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "组件库" })).toBeVisible();

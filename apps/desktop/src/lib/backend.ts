@@ -82,7 +82,7 @@ export async function fetchHealth(): Promise<HealthEnvelope> {
       ok: false,
       message: "当前在浏览器预览模式下运行，未连接 Tauri 运行时。",
       info: {
-        appName: "MC 天空材质包工具",
+        appName: "SkyKit",
         appVersion: "0.1.0",
         tauriVersion: "未知（浏览器模式）",
         backend: "未连接",

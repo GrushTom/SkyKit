@@ -21,6 +21,10 @@ Do not treat this document as proof of the current implementation. Inspect the r
 13. **Ask before high-risk changes.** Pause for owner approval before changing output formats, face mapping, algorithms, dependency licensing, installer/update strategy, or deleting legacy paths.
 14. **Do not claim a feature exists until verified in code and tests.** Mark uncertain findings as `unverified`.
 
+## 2.1 UI 改动强制前置（owner 指令，2026-12-08）
+
+任何涉及界面的改动（布局、配色、控件、主题、图标、窗口外壳、文案排版）在动手前**必须**先通读 `docs/SKYKIT_UI_SPEC.md.md`，按其第 7 节清单自检，并在改动说明中引用对应条款。实现细则与 Token 全量表见 `docs/ALL_UI_SPEC.md.md`；两者冲突以 `SKYKIT_UI_SPEC.md.md` 为准。UI 改动一律不触碰 Python 算法、Sidecar 协议与导出结构。
+
 ## 3. Source-of-truth order
 When sources conflict, use this order:
 1. Current executable source code and reproducible behavior.

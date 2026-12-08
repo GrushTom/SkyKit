@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 /**
  * 浏览器模式冒烟：不启动 Tauri/Python，只验证 React 外壳与设计系统。

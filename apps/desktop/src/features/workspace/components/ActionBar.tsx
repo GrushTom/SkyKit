@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useOnboardingStore } from "@/features/onboarding";
 import { cn } from "@/lib/utils";
 
 import { useDockStore } from "../dock-store";
@@ -27,6 +28,7 @@ import { ImageAdjustDialog } from "./ImageAdjustDialog";
 
 export function ActionBar(): React.JSX.Element {
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const startTour = useOnboardingStore((state) => state.start);
   const imagePath = useWorkspaceStore((state) => state.imagePath);
   const inspect = useWorkspaceStore((state) => state.inspect);
   const imageLoading = useWorkspaceStore((state) => state.imageLoading);
@@ -50,7 +52,10 @@ export function ActionBar(): React.JSX.Element {
   const fileName = imagePath?.split(/[\\/]/).pop() ?? null;
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-background px-3 select-none">
+    <div
+      data-tour="toolbar"
+      className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-background px-3 select-none"
+    >
       {/* 左侧：导入与当前素材胶囊 */}
       <Button
         size="sm"
@@ -231,18 +236,14 @@ export function ActionBar(): React.JSX.Element {
             <LayoutGrid aria-hidden="true" />
           </Button>
         </Tooltip>
-        <Tooltip label="工作流说明">
+        <Tooltip label="新手引导（可随时重看）">
           <Button
             variant="ghost"
             size="icon"
-            aria-label="工作流说明"
+            aria-label="新手引导"
+            data-tour="tour-launcher"
             className="text-muted-foreground hover:text-foreground"
-            onClick={() => {
-              useWorkspaceStore.setState({
-                lastAction:
-                  "工作流：导入图片 → 调整比例（可选）→ 转换预览 → 生成材质包（卡片支持拖拽重排与浮出）",
-              });
-            }}
+            onClick={startTour}
           >
             <CircleHelp aria-hidden="true" />
           </Button>

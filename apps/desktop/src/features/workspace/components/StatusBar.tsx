@@ -71,7 +71,10 @@ export function StatusBar(): React.JSX.Element {
   const devDetails = import.meta.env.DEV;
 
   return (
-    <footer className="flex h-[26px] shrink-0 items-center gap-2.5 border-t border-border bg-titlebar px-2 text-[11px] text-muted-foreground select-none">
+    <footer
+      data-tour="statusbar"
+      className="flex h-[26px] shrink-0 items-center gap-2.5 border-t border-border bg-titlebar px-2 text-[11px] text-muted-foreground select-none"
+    >
       {/* 参考 Blockbench：左侧栏快捷收起/展开 */}
       <Tooltip label={visible.left ? "收起左侧停靠槽" : "展开左侧停靠槽"}>
         <button

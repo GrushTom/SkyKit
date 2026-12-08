@@ -162,6 +162,7 @@ export function WorkspacePage(): React.JSX.Element {
                 className="min-w-0"
               >
                 <div
+                  data-tour="viewport"
                   onDragOver={handleViewportDragOver}
                   onDragLeave={handleViewportDragLeave}
                   onDrop={handleViewportDrop}

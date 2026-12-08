@@ -178,11 +178,38 @@
 
 ---
 
-## 8. 开发验收自检清单（PR / Commit 必查）
+## 8. 新手引导浮层（Onboarding Tour）规范
+
+新手引导只在首次打开时自动播放，用「挖孔高亮 + 定位气泡」逐个指名功能区；它是纯前端覆盖层，不得调用后端或改动业务状态。
+
+**结构与层级**
+- Portal 到 `document.body`，根节点 `fixed inset-0 z-[10000]`，带 `data-tour-overlay` 与 `data-tour-step="{id}"` 便于 e2e 断言。
+- 挖孔块：绝对定位、`8px` 外扩、`rounded-lg`、`border-primary` + `ring-2 ring-primary/40`，用 `boxShadow: 0 0 0 9999px var(--overlay)` 遮住其余区域；无目标时整屏使用 `var(--overlay)`。
+- 气泡：`role="dialog" aria-modal="true"`，`data-tour-tooltip`，宽 `336px`（下限 `248px`），`bg-popover` / `border-border-strong` / `--radius-lg` / `shadow-floating`。
+
+**内容与交互**
+- 进度：顶部 `2px` 进度条 + 等宽数字 `n/13`；标题 `12px/600`，正文 `12px` 最多 3 行语义化说明。
+- 右上：`跳过`（ghost，`11px`，直接跳到下一处功能区，末步隐藏）+ `X`（`aria-label="结束新手引导"`）。
+- 底部：`← → 切换 · Esc 结束` 提示 + `上一步` / `下一步`；末步主按钮为 `完成`。
+- 键盘：`Esc` 结束、`→`/`Enter` 前进、`←` 后退；结束或跳过完成后归还焦点。
+- 播放期间遮罩拦截背景点击（`onMouseDown` 阻止默认行为），避免讲解中被改动参数。
+
+**定位**
+- 纯函数 `computeTourLayout(target, tooltip, viewport, placement)` 计算挖孔与气泡：优先目标下方，空间不足按 `top → bottom → right → left` 翻转，箭头内缩 `18px`；气泡始终被 `12px` 视口边距夹住。
+- 目标选择器按顺序取第一个可见元素；窗口 resize、容器 scroll、目标 ResizeObserver 触发都重算。
+
+**状态与存储**
+- `localStorage["skykit-onboarding-v1"] = {"status":"done","version":1}`；存储不可用或数据损坏时退化为「未完成」，不崩溃、不静默跳过。
+- 步骤定义集中在 `src/features/onboarding/steps.ts`（`TOUR_VERSION` 变更即视为需要重讲）。
+
+---
+
+## 9. 开发验收自检清单（PR / Commit 必查）
 
 - [ ] `tauri.conf.json` 已设置 `decorations: false` 与标题 `SkyKit`，自绘最小化、最大化/还原、关闭三键及标题栏拖拽均可正常工作。
 - [ ] 软件内所有可见品牌名称均统一为 **`SkyKit`**，生产构建无技术栈标签与开发态入口。
 - [ ] 明暗两套主题可即时切换且首帧无闪白；用户可自定义任意主题色，主按钮、滑块、开关、拖拽落点框与聚焦环同步变色且对比度清晰。
 - [ ] 左右工作区功能模块全部卡片化，支持折叠、同侧排序、跨栏拖拽、浮出为可移动/可缩放悬浮窗、以及一键归位与布局重置。
+- [ ] 首次启动自动播放新手引导，逐个高亮讲解功能区；「跳过」进入下一块、`Esc` 结束、末步「完成」；结束后不再自动播放，工具栏 `?` 可重播。
 - [ ] 前端 `typecheck`、`lint`、`test`、`build` 与 Rust `cargo check` 全部通过。
 - [ ] 未修改任何 Python Core 算法、Rust Sidecar IPC 协议或导出文件契约。

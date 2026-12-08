@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 /**
  * 布局与面板显隐的持久化（不依赖 Tauri 命令，浏览器模式下即可验证）。

@@ -62,6 +62,7 @@ export function DockColumn({ zone, registry }: DockColumnProps): React.JSX.Eleme
   return (
     <div
       data-dock-zone={zone}
+      data-tour={`dock-${zone}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}

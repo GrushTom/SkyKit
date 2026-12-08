@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 /**
  * 真实浏览器 WebGL 检查：验证 3D 预览渲染器能创建上下文、响应上下文丢失，

@@ -1,5 +1,5 @@
 import { Cloud, Code, Globe, LayoutGrid, MessageCircle, Play } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AccentPicker } from "@/components/accent-picker";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { WindowControls } from "@/components/window-controls";
+import { TourOverlay, shouldAutoStart, useOnboardingStore } from "@/features/onboarding";
 import { useDockStore } from "@/features/workspace/dock-store";
 import { WorkspacePage } from "@/features/workspace/WorkspacePage";
 import { isTauriRuntime, openExternalUrl } from "@/lib/backend";
@@ -33,6 +34,18 @@ function isPageKey(value: string): value is PageKey {
 export default function App(): React.JSX.Element {
   const [page, setPage] = useState<PageKey>("workspace");
   const resetDockLayout = useDockStore((state) => state.resetDockLayout);
+  const startTour = useOnboardingStore((state) => state.start);
+
+  // 首次打开自动播放新手引导；延迟一帧多再启动，等停靠布局与首帧渲染稳定后测量高亮区域
+  useEffect(() => {
+    if (!shouldAutoStart()) return undefined;
+    const timer = window.setTimeout(() => {
+      startTour();
+    }, 420);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [startTour]);
 
   const handlePageChange = (value: string): void => {
     if (isPageKey(value)) {
@@ -58,6 +71,7 @@ export default function App(): React.JSX.Element {
       {/* 36px 自绘无边框标题栏（遵循 ALL_UI_SPEC） */}
       <header
         data-tauri-drag-region
+        data-tour="titlebar"
         onDoubleClick={handleTitlebarDoubleClick}
         className="flex h-9 shrink-0 items-center border-b border-border bg-titlebar pl-3 select-none"
       >
@@ -178,6 +192,9 @@ export default function App(): React.JSX.Element {
           </TabsContent>
         ) : null}
       </main>
+
+      {/* 新手引导浮层（Portal 到 body，覆盖整个无边框窗口） */}
+      <TourOverlay />
     </Tabs>
   );
 }

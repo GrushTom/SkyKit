@@ -48,11 +48,13 @@ xref-*.html
 output/
 exports/
 needed/
-# docs/ 下除 UI 规范与 README 截图外均为本地素材；UI 规范是开发契约，必须入库
+# docs/ 下除 UI 规范、README 截图与演示片外均为本地素材；UI 规范是开发契约，必须入库
 docs/*
 !docs/ALL_UI_SPEC.md.md
 !docs/SKYKIT_UI_SPEC.md.md
 !docs/screenshot*.png
+!docs/demo/
+!docs/demo/**
 # ---------------------------------------------------------------------------
 # 参考素材（本地研究用，不随项目发布）
 # ---------------------------------------------------------------------------

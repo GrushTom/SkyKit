@@ -22,6 +22,7 @@
 
 - [SkyKit 是什么](#skykit-是什么)
 - [界面一览](#界面一览)
+- [演示片](#演示片)
 - [核心特性](#核心特性)
 - [安装（最终用户）](#安装最终用户)
 - [快速上手](#快速上手)
@@ -65,6 +66,22 @@ SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定
 - **卡片式工作台**：导入与图片、图片设置、天空参数、接缝诊断、资源包配置、导出六张卡片，可折叠、可在栏内换位、可跨栏迁移，也可 `↗` 浮出为独立浮窗（可拖动、可缩放、可一键归位）。
 - **双主题 + 自定义强调色**：深色 / 浅色 / 跟随系统，强调色支持色板与 Hex 直输，按钮、开关、聚焦描边、拖拽落点同步换色。
 - **新手引导**：首次打开自动逐块高亮讲解每个功能区（标题栏、工具栏、各卡片、预览区、状态栏），右上角「跳过」进入下一块、`Esc` 立即结束；结束后不再自动播放，点工具栏 `?` 可随时重播。
+
+## 演示片
+
+[![SkyKit 演示片](docs/demo/skykit-demo-poster.jpg)](docs/demo/skykit-demo.mp4)
+
+▶ **[观看演示片（72 秒 · 1600×900 · 7.7MB）](docs/demo/skykit-demo.mp4)** —— 画面全部来自真实运行中的 SkyKit，没有手绘 UI。
+
+| 章节 | 内容 |
+| --- | --- |
+| 01 导入 | 拖入 2:1 全景图，自动识别比例、分辨率与置信度 |
+| 02 预览 | 推入 3D 实时预览，天空参数卡片浮出为独立浮窗 |
+| 03 生成 | 点「生成材质包」，资源包 / 六面贴图 / 天空总图一次产出 |
+| 04 收尾 | `把天空还给你。` + 版本与仓库地址 |
+
+- 制作工程与重建步骤：[docs/demo/demo-build.md](docs/demo/demo-build.md)（风格取自「暗色科技发布」）。
+- 片中天空素材：Thennicke，「[Cumulonimbus sunset panorama, Albury NSW Australia](https://commons.wikimedia.org/wiki/File:Cumulonimbus_sunset_panorama,_Albury_NSW_Australia.jpg)」，Wikimedia Commons，**CC BY-SA 4.0**。
 
 ## 核心特性
 
@@ -497,3 +514,7 @@ pnpm --filter @skykit/desktop tauri build --bundles nsis
 - [OptiFine](https://optifine.net/) —— Custom Sky 规范与实现参考，没有它就没有自定义天空这一玩法。
 - [Pillow](https://python-pillow.org/)、[NumPy](https://numpy.org/) —— 图片解码、重采样与投影计算。
 - 以及 Minecraft 社区中公开讨论天空盒布局与坐标系的各位作者。
+
+**演示片素材**
+
+- 天空全景照片：[Thennicke](https://commons.wikimedia.org/wiki/File:Cumulonimbus_sunset_panorama,_Albury_NSW_Australia.jpg)，Wikimedia Commons，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.zh)。片中用作测试输入图，派生片段沿用同一许可。

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>SkyKit 演示动画</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #05060a;
+        overflow: hidden;
+        font-family: Inter, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+      }
+      canvas {
+        width: min(100vw, calc(100vh * 16 / 9));
+        height: auto;
+        aspect-ratio: 16 / 9;
+        background: #0a0b0d;
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+      }
+      #hud {
+        position: fixed;
+        left: 16px;
+        bottom: 12px;
+        color: #8b93a1;
+        font: 12px/1.4 "JetBrains Mono", Consolas, monospace;
+        user-select: none;
+        opacity: 0.75;
+      }
+      body.capture #hud {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"><canvas id="cv" width="1920" height="1080"></canvas></div>
+    <div id="hud">Space 播放/暂停 · ← → 逐帧 · R 重播</div>
+    <script src="./film.js"></script>
+  </body>
+</html>

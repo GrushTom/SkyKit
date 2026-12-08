@@ -14,7 +14,7 @@
 
 ![SkyKit 主界面](docs/screenshot.png)
 
-> 上图：浅色主题下的 SkyKit 0.5.3 工作台。全部图片处理在本机完成，不上传、不联网、不依赖任何在线服务。
+> 上图：浅色主题下的 SkyKit 工作台。全部图片处理在本机完成，不上传、不联网、不依赖任何在线服务。
 
 ---
 
@@ -90,7 +90,7 @@ SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定
 
 ## 安装（最终用户）
 
-1. 从 [Releases](https://github.com/GrushTom/mcSkyOverlayMaker/releases) 下载 `SkyKit_0.5.3_x64-setup.exe`。
+1. 从 [Releases](https://github.com/GrushTom/mcSkyOverlayMaker/releases) 下载 `SkyKit_0.5.4_x64-setup.exe`。
 2. 双击安装（按用户安装，无需管理员权限），默认目录 `%LOCALAPPDATA%\SkyKit`。
 3. 从开始菜单启动「SkyKit」。
 
@@ -105,7 +105,7 @@ SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `SkyKit_0.5.3_x64-setup.exe` | 20,014,793 B | `B4B0E0A766510716CB71AF3D555B640BC22ED7648C677C7671F43A4616A14CBE` |
+| `SkyKit_0.5.4_x64-setup.exe` | 20,017,778 B | `5E7D19E158E54A90BC20264684ACBBA39F38805B88AEDA873FD40B502D241741` |
 
 **卸载**：设置 → 应用 → 「SkyKit」→ 卸载。用户数据（`%LOCALAPPDATA%\com.grushtom.skykit`）不会被删除。
 

@@ -1,6 +1,6 @@
 [package]
 name = "skykit-desktop"
-version = "0.5.3"
+version = "0.5.4"
 description = "SkyKit — Tauri 2 桌面外壳"
 authors = ["GrushTom"]
 edition = "2021"

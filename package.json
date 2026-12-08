@@ -1,7 +1,7 @@
 {
   "name": "skykit",
   "private": true,
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "SkyKit — Tauri 2 + React + TypeScript 前端工作区",
   "packageManager": "pnpm@10.28.0",
   "engines": {

@@ -481,9 +481,9 @@ powershell -ExecutionPolicy Bypass -File build_exe.ps1
 - 未安装 PyInstaller 时无法真正打包，脚本会直接给出安装命令并退出。
 - `mcsky.spec` 会把 `assets/preview` 下的预览页面、`assets/icons` 内的图标资源一并打包，并把 `assets/icons/app_icon.png` 作为 EXE 图标；如果替换图标，直接覆盖该 png 即可（PyInstaller 会自动转换成 .ico）。`PySide6.QtSvg` 已显式列入 `hiddenimports`，因为 SVG 图标是运行时动态渲染的，静态分析发现不了。
 
-## Windows 安装包（Tauri 发布 SkyKit 0.5.2）
+## Windows 安装包（Tauri 发布 SkyKit 0.5.3）
 
-Tauri 版本（`apps/desktop`）使用 **PyInstaller onedir 打包的 Python Sidecar + NSIS 安装包**，最终用户无需安装 Python / Node / Qt。产品名、安装标识、窗口标题、卸载注册表项统一为 **SkyKit**（0.5.1 及更早版本仍名为 `mcSky Overlay Maker`，两者可并存，需手动卸载旧版）。
+Tauri 版本（`apps/desktop`）使用 **PyInstaller onedir 打包的 Python Sidecar + NSIS 安装包**，最终用户无需安装 Python / Node / Qt。产品名、安装标识、窗口标题、卸载注册表项统一为 **SkyKit**（0.5.1 及更早版本仍名为 `mcSky Overlay Maker`；0.5.3 起安装标识改为 `com.grushtom.skykit`，系统视为独立应用，不覆盖也不迁移旧版数据）。
 
 构建步骤（在仓库根目录执行）：
 
@@ -497,8 +497,8 @@ Copy-Item python-backend\dist\sky-backend apps\desktop\src-tauri\resources\backe
 pnpm --filter @skykit/desktop tauri build
 ```
 
-- 产物：`apps/desktop/src-tauri/target/release/bundle/nsis/SkyKit_0.5.2_x64-setup.exe`
-- SkyKit 0.5.2 安装包：20,016,561 B，SHA-256 `E101C235AA8FB36577E654DFC00C18155009EFD5F9DC458DEBBB3405EFE9EE07`
+- 产物：`apps/desktop/src-tauri/target/release/bundle/nsis/SkyKit_0.5.3_x64-setup.exe`
+- SkyKit 0.5.3 安装包：20,014,793 B，SHA-256 `B4B0E0A766510716CB71AF3D555B640BC22ED7648C677C7671F43A4616A14CBE`
 - 主程序：`skykit-desktop.exe`（3,952,128 B，`ProductName=SkyKit`）；参考体积：sidecar 目录约 63.5 MB，安装包约 19.1 MiB。
 - 安装位置：`%LOCALAPPDATA%\SkyKit`（按用户安装，无需管理员权限）；卸载后不会删除
   `%LOCALAPPDATA%\com.grushtom.skykit` 下的用户数据。旧版（`mcSky Overlay Maker` / `com.grushtom.mcskyoverlaymaker`）不受影响，需手动卸载。
@@ -506,7 +506,7 @@ pnpm --filter @skykit/desktop tauri build
 - 运行要求：Windows 10/11 64 位 + WebView2 Runtime（系统通常自带）。
 - 运行时会按 `MCSKY_BACKEND_EXE` → 安装目录 `resources/backend/sky-backend.exe` → 开发仓库的顺序查找后端。
 - 安装/卸载、纯净环境启动、Unicode 路径、后端缺失降级等验证记录见 `reports/refactor/task-09-report.md`，
-  发布说明见 `reports/refactor/release-notes-0.5.1.md`；GitHub 发布页 https://github.com/GrushTom/mcSkyOverlayMaker/releases 。
+  发布说明见 `reports/refactor/release-notes-0.5.3.md`；GitHub 发布页 https://github.com/GrushTom/mcSkyOverlayMaker/releases 。
 
 ## 常见问题
 

@@ -63,3 +63,19 @@ Status: implemented
 - 验证：`pnpm --filter @skykit/desktop typecheck` / `lint` / `test:unit`（55 通过）、`tauri build --bundles nsis`
   退出码 0、`.venv\Scripts\python.exe -m pytest -q` 149 通过、release 主程序启动冒烟（标题 `SkyKit`、
   Sidecar 正常拉起、关闭无孤儿进程）。安装/卸载回归与 Playwright E2E 本轮未跑。
+
+## 后续：0.5.3 图标与发布（2026-12-08 补充）
+
+- 桌面图标改用 `needed/icon.png`（1254×1254 RGB），用 Pillow LANCZOS 重采样生成
+  `apps/desktop/src-tauri/icons/{32x32,128x128,128x128@2x(256),icon(512)}.png` 与多尺寸 `icon.ico`
+  （16/24/32/48/64/128/256）。未用 `tauri icon`，避免它额外生成 android/ios mipmap 目录污染仓库。
+  应用**窗口内**的标题栏品牌图标（云朵 SVG）刻意不改——owner 明确要求“窗口内图标不变”。
+- 版本统一 0.5.3（`tauri.conf.json`、`apps/desktop/package.json`、根 `package.json`、`src-tauri/Cargo.toml`）。
+- 一个已踩过的坑：用 PowerShell `Set-Content -Encoding UTF8` 回写 `package.json` / `tauri.conf.json`
+  会带 BOM，Vite 7 加载配置时报 `SyntaxError: Unexpected token '﻿'`，`tauri build` 在 `beforeBuildCommand`
+  阶段失败。回写 JSON 配置请用 `System.Text.UTF8Encoding($false)`。
+- 0.5.3 产物：`SkyKit_0.5.3_x64-setup.exe` 20,014,793 B，SHA-256
+  `B4B0E0A766510716CB71AF3D555B640BC22ED7648C677C7671F43A4616A14CBE`；`skykit-desktop.exe` 的
+  ProductName/FileVersion/ProductVersion 均为 SkyKit/0.5.3，嵌入图标经 `ExtractAssociatedIcon` 回读确认
+  与 `needed/icon.png` 一致。
+

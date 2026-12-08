@@ -78,4 +78,8 @@ Status: implemented
   `B4B0E0A766510716CB71AF3D555B640BC22ED7648C677C7671F43A4616A14CBE`；`skykit-desktop.exe` 的
   ProductName/FileVersion/ProductVersion 均为 SkyKit/0.5.3，嵌入图标经 `ExtractAssociatedIcon` 回读确认
   与 `needed/icon.png` 一致。
+- 分支收敛：`master` 上的 `b3dbdf9/ab8e5f7/e1b57d9/f5eeacc` 是 rebase 前的旧副本（内容已以新 SHA 存在于
+  `test`），因此 `master` 直接重置到 `test`（`7cf8f45`）后快进推送（`327c314..7cf8f45`），未 force push；
+  远端默认分支 `master` 现与 `test` 同一提交。
+
 

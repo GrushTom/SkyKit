@@ -441,13 +441,14 @@ python -m sky_backend adjust  -i "D:\some\pano.png" -o out\crop.png --mode crop 
 # 1. 打包 Python Sidecar（onedir）
 .venv\Scripts\python.exe -m PyInstaller --noconfirm --distpath python-backend\dist `
   --workpath python-backend\build python-backend\sky-backend.spec
-# 2. 复制到 Tauri resources（该目录被 .gitignore 忽略）
-Remove-Item apps\desktop\src-tauri\resources\backend -Recurse -Force -ErrorAction SilentlyContinue
-Copy-Item python-backend\dist\sky-backend apps\desktop\src-tauri\resources\backend -Recurse
-# 3. 构建安装包
-pnpm --filter @skykit/desktop tauri build --bundles nsis
+# 2. 构建安装包（beforeBuildCommand 会自动跑 scripts/sync-sidecar.mjs，把上一步产物整目录
+#    复制进 src-tauri\resources\backend，无需手工拷贝）
+pnpm --filter @skykit/desktop build:installer
+#    等价于：pnpm --filter @skykit/desktop sync:sidecar && pnpm --filter @skykit/desktop tauri build --bundles nsis
 ```
 
+- **必须**先完成第 1 步：sidecar 缺失时 `sync:sidecar` 会直接报错退出，避免打出「前端新、sidecar 旧」的安装包
+  （0.5.5 首版就踩过这个坑：`random_image_fetch` 变成「未知方法」）。
 - 产物：`apps/desktop/src-tauri/target/release/bundle/nsis/SkyKit_<版本>_x64-setup.exe`
 - 主程序：`skykit-desktop.exe`（`ProductName=SkyKit`）；sidecar 目录约 63.5 MB，安装包约 19.1 MiB。
 - 安装位置 `%LOCALAPPDATA%\SkyKit`；卸载不删除 `%LOCALAPPDATA%\com.grushtom.skykit` 下的用户数据。

@@ -25,6 +25,20 @@ Do not treat this document as proof of the current implementation. Inspect the r
 
 任何涉及界面的改动（布局、配色、控件、主题、图标、窗口外壳、文案排版）在动手前**必须**先通读 `docs/SKYKIT_UI_SPEC.md.md`，按其第 9 节清单自检，并在改动说明中引用对应条款。实现细则与 Token 全量表见 `docs/ALL_UI_SPEC.md.md`；两者冲突以 `SKYKIT_UI_SPEC.md.md` 为准。UI 改动一律不触碰 Python 算法、Sidecar 协议与导出结构。
 
+## 2.2 发布 Release 时必须同时更新本机安装（owner 指令，2026-12-10）
+
+owner 每次要求「发布 release」时，除推送代码、tag 与 Release 资产外，**必须在同一轮把本机安装也升到该版本**，不要等他再单独提一次：
+
+- 本机安装位置：`D:\SkyKit`（NSIS `currentUser` 模式，版本号记录在 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall` 的 `DisplayVersion`）。
+- 步骤：先结束 `skykit-desktop` 与 `sky-backend` 进程，再静默安装
+  `apps\desktop\src-tauri\target\release\bundle\nsis\SkyKit_<版本>_x64-setup.exe /S /D=D:\SkyKit`
+  （NSIS 的 `/D=` 必须放在参数最后且不加引号）。
+- 装完必须核验，不能只看安装器退出码：
+  1. `D:\SkyKit\resources\backend\sky-backend.exe` 的 SHA-256 与 `python-backend\dist\sky-backend\sky-backend.exe` 一致；
+  2. 启动 `D:\SkyKit\skykit-desktop.exe`，确认进程存活、子进程 sidecar 路径为 `D:\SkyKit\resources\backend\sky-backend.exe`；
+  3. 该 sidecar 直连协议能返回本次发布涉及的方法（例如 `random_image_fetch` + `health.random_image_categories`）。
+- 若 `resources/backend` 的哈希与 `dist` 不一致，说明又出现了「前端新、sidecar 旧」的打包错配，先按 §2.2 上面的构建钩子（`scripts/sync-sidecar.mjs`）修好再继续发布。
+
 ## 3. Source-of-truth order
 When sources conflict, use this order:
 1. Current executable source code and reproducible behavior.

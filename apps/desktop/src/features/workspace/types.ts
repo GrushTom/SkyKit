@@ -285,3 +285,44 @@ export interface AdjustInfo {
   height: number;
   mode: string;
 }
+
+/** 随机图源：镜像 Python `services/random_image.py` 的 `SOURCES`（两处必须一致）。 */
+export interface RandomSourceOption {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export const RANDOM_SOURCES: readonly RandomSourceOption[] = [
+  { id: "alcy", label: "t.alcy.cc · 二次元横图", url: "https://t.alcy.cc/pc" },
+  {
+    id: "uapis",
+    label: "uapis.cn · ACG 横图",
+    url: "https://uapis.cn/api/v1/random/image?category=acg&type=pc",
+  },
+  {
+    id: "zhuqiy",
+    label: "rimg.zhuqiy.top · 随机壁纸",
+    url: "https://rimg.zhuqiy.top/api/random",
+  },
+  {
+    id: "paugram",
+    label: "api.paugram.com · 随机壁纸",
+    url: "https://api.paugram.com/wallpaper/",
+  },
+];
+
+/** 镜像 Python `RandomImageResult`。 */
+export interface RandomImageInfo {
+  path: string;
+  source_id: string;
+  source_label: string;
+  source_url: string;
+  format: string;
+  original_format: string;
+  width: number;
+  height: number;
+  bytes: number;
+  content_type: string;
+  converted: boolean;
+}

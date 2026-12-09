@@ -13,10 +13,12 @@ from .. import __version__
 from ..errors import TaskCancelled, invalid_argument
 from ..models.settings import ImageKind
 from ..services import (
+    RANDOM_IMAGE_SOURCES,
     build_pack_from_file,
     convert_to_directory,
     crop_to_file,
     export_cts_faces_from_file,
+    fetch_random_image,
     inspect_image,
     plan_pack_from_file,
     stretch_to_file,
@@ -65,6 +67,7 @@ _STAGES = {
     "build_pack": "pack",
     "export_faces": "export",
     "adjust_image": "adjust",
+    "random_image_fetch": "random",
 }
 
 _PACK_KEYS = frozenset(
@@ -129,6 +132,7 @@ def handle_health(params: dict[str, Any], _context: TaskContext) -> dict[str, An
         "protocol_version": PROTOCOL_VERSION,
         "qt_required": False,
         "methods": list(METHODS),
+        "random_image_sources": [item.to_dict() for item in RANDOM_IMAGE_SOURCES],
     }
 
 
@@ -250,6 +254,20 @@ def handle_export_faces(params: dict[str, Any], context: TaskContext) -> dict[st
     return result.to_dict()
 
 
+def handle_random_image_fetch(
+    params: dict[str, Any], context: TaskContext
+) -> dict[str, Any]:
+    """从白名单图源抓一张随机图片到工作目录（网络在后台线程执行）。"""
+    reject_unknown(params, frozenset({"source", "output_dir"}))
+    source = get_str(params, "source", required=True)
+    output_dir = get_str(params, "output_dir", required=True)
+    assert source is not None and output_dir is not None
+    context.check_cancelled()
+    result = fetch_random_image(source, output_dir, progress=context.progress)
+    context.check_cancelled()
+    return result.to_dict()
+
+
 #: 方法名 → 处理器（health / 业务方法；cancel_task/shutdown 由 server 处理）。
 HANDLERS: dict[str, Callable[[dict[str, Any], TaskContext], dict[str, Any]]] = {
     "health": handle_health,
@@ -259,6 +277,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], TaskContext], dict[str, Any]]] = {
     "plan_pack": handle_plan_pack,
     "build_pack": handle_build_pack,
     "export_faces": handle_export_faces,
+    "random_image_fetch": handle_random_image_fetch,
 }
 
 __all__ = [

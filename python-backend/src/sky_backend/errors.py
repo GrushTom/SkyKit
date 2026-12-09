@@ -22,6 +22,9 @@ ERROR_CODES: tuple[str, ...] = (
     "EXPORT_FAILED",
     "IO_ERROR",
     "INTERNAL_ERROR",
+    # ---- 随机出图 ----
+    "NETWORK_FAILED",
+    "SOURCE_NOT_ALLOWED",
     # ---- 协议层（JSON Lines v1）----
     "INVALID_REQUEST",
     "UNSUPPORTED_PROTOCOL_VERSION",

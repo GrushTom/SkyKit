@@ -56,6 +56,13 @@ export const TOUR_STEPS: TourStep[] = [
     placement: "auto",
   },
   {
+    id: "random-image",
+    title: "随机出图",
+    body: "手上没有合适的天空图？点「随机出图」，SkyKit 会从 4 个公开图源随机取一张横图。不满意就点「换一张」，满意就点「就这张」，图片会直接走一遍导入流程，之后照常转换与打包。",
+    targets: ['[data-tour="random-image"]'],
+    placement: "bottom",
+  },
+  {
     id: "card-image-settings",
     title: "图片设置",
     body: "先确认图片类型（自动检测 / 全景 / 立方体贴图），再选单面分辨率。卡片底部会实时算出六面拼起来的总图尺寸，类型选错会导致转换失败。",

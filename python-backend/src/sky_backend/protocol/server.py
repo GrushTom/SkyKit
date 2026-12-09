@@ -40,6 +40,7 @@ _METHOD_STAGES = {
     "export_faces": "export",
     "adjust_image": "adjust",
     "inspect_image": "inspect",
+    "random_image_fetch": "random",
     "health": "health",
 }
 

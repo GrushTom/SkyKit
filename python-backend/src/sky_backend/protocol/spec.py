@@ -31,6 +31,7 @@ METHODS: tuple[str, ...] = (
     "plan_pack",
     "build_pack",
     "export_faces",
+    "random_image_fetch",
     "cancel_task",
     "shutdown",
 )
@@ -42,6 +43,7 @@ ASYNC_METHODS: tuple[str, ...] = (
     "plan_pack",
     "build_pack",
     "export_faces",
+    "random_image_fetch",
 )
 
 

@@ -26,6 +26,7 @@ import {
   IMAGE_KINDS,
   isSupportedImagePath,
   packFormatFor,
+  RANDOM_SOURCES,
   type AdjustInfo,
   type ConvertInfo,
   type CtsExportInfo,
@@ -37,10 +38,32 @@ import {
   type PackBuildInfo,
   type PackPlanInfo,
   type PackSettingsState,
+  type RandomImageInfo,
   type SkySettings,
   type TaskKind,
   type TaskState,
 } from "./types";
+
+/** 随机出图对话框状态（一次性交互，不落盘）。 */
+export interface RandomImageState {
+  open: boolean;
+  loading: boolean;
+  pick: RandomImageInfo | null;
+  pickUrl: string | null;
+  error: string | null;
+  sourceIndex: number;
+  failures: string[];
+}
+
+const IDLE_RANDOM: RandomImageState = {
+  open: false,
+  loading: false,
+  pick: null,
+  pickUrl: null,
+  error: null,
+  sourceIndex: 0,
+  failures: [],
+};
 
 interface WorkspaceState {
   initialized: boolean;
@@ -70,11 +93,16 @@ interface WorkspaceState {
   task: TaskState;
   layout: LayoutState;
   visible: PanelVisibility;
+  randomImage: RandomImageState;
   lastAction: string | null;
 
   initialize: () => Promise<void>;
   importFromDialog: () => Promise<void>;
   importPath: (path: string, options?: { adjusted?: boolean }) => Promise<void>;
+  openRandomImage: () => Promise<void>;
+  closeRandomImage: () => void;
+  drawRandomImage: () => Promise<void>;
+  acceptRandomImage: () => Promise<void>;
   clearImage: () => void;
   convertImage: () => Promise<void>;
   planPack: () => Promise<void>;
@@ -217,6 +245,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       task: IDLE_TASK,
       layout: DEFAULT_LAYOUT,
       visible: DEFAULT_VISIBILITY,
+      randomImage: IDLE_RANDOM,
       lastAction: null,
 
       initialize: async () => {
@@ -292,6 +321,97 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         } catch (error) {
           set({ task: taskError(null, errorMessage(error)) });
         }
+      },
+
+      openRandomImage: async () => {
+        const workDir = get().workDir;
+        set((state) => ({
+          randomImage: {
+            ...state.randomImage,
+            open: true,
+            error: workDir ? null : "工作目录尚未就绪，请稍后重试",
+          },
+        }));
+        if (workDir) await get().drawRandomImage();
+      },
+
+      closeRandomImage: () => {
+        set((state) => ({ randomImage: { ...state.randomImage, open: false } }));
+      },
+
+      drawRandomImage: async () => {
+        const workDir = get().workDir;
+        if (!workDir) {
+          set((state) => ({
+            randomImage: {
+              ...state.randomImage,
+              loading: false,
+              error: "工作目录尚未就绪，请稍后重试",
+            },
+          }));
+          return;
+        }
+
+        const start = get().randomImage.sourceIndex;
+        set((state) => ({
+          randomImage: {
+            ...state.randomImage,
+            loading: true,
+            pick: null,
+            pickUrl: null,
+            error: null,
+            failures: [],
+          },
+        }));
+
+        const failures: string[] = [];
+        for (let offset = 0; offset < RANDOM_SOURCES.length; offset += 1) {
+          const index = (start + offset) % RANDOM_SOURCES.length;
+          const source = RANDOM_SOURCES[index];
+          if (!source) continue;
+          try {
+            const pick = await requestResult<RandomImageInfo>(
+              "random_image_fetch",
+              { source: source.url, output_dir: `${workDir}\\random` },
+              { taskId: createTaskId("random") },
+            );
+            await allowAssetPath(pick.path);
+            const pickUrl = await toAssetUrl(pick.path);
+            set((state) => ({
+              randomImage: {
+                ...state.randomImage,
+                loading: false,
+                pick,
+                pickUrl,
+                error: null,
+                failures: [],
+                // 下次从下一个图源开始，避免总是命中同一站点的同一张图。
+                sourceIndex: (index + 1) % RANDOM_SOURCES.length,
+              },
+            }));
+            return;
+          } catch (error) {
+            failures.push(`${source.label}：${errorMessage(error)}`);
+          }
+        }
+
+        set((state) => ({
+          randomImage: {
+            ...state.randomImage,
+            loading: false,
+            pick: null,
+            pickUrl: null,
+            failures,
+            error: "所有图源都没有取到可用的图片，请稍后重试或改用「导入图片」。",
+          },
+        }));
+      },
+
+      acceptRandomImage: async () => {
+        const pick = get().randomImage.pick;
+        if (!pick) return;
+        set(() => ({ randomImage: { ...IDLE_RANDOM } }));
+        await get().importPath(pick.path);
       },
 
       clearImage: () => {

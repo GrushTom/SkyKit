@@ -9,6 +9,7 @@ import {
   Info,
   Package,
   RefreshCw,
+  Shuffle,
   SlidersHorizontal,
   Upload,
 } from "lucide-react";
@@ -61,6 +62,7 @@ function ImportCardContent(): React.JSX.Element {
   const imagePath = useWorkspaceStore((state) => state.imagePath);
   const initError = useWorkspaceStore((state) => state.initError);
   const importFromDialog = useWorkspaceStore((state) => state.importFromDialog);
+  const openRandomImage = useWorkspaceStore((state) => state.openRandomImage);
 
   return (
     <>
@@ -122,17 +124,31 @@ function ImportCardContent(): React.JSX.Element {
         </div>
       ) : null}
 
-      <Button
-        size="sm"
-        variant="secondary"
-        className="w-full"
-        onClick={() => {
-          void importFromDialog();
-        }}
-        disabled={imageLoading}
-      >
-        {imagePath ? "更换图片" : "选择图片"}
-      </Button>
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          className="flex-1"
+          onClick={() => {
+            void importFromDialog();
+          }}
+          disabled={imageLoading}
+        >
+          {imagePath ? "更换图片" : "选择图片"}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="flex-1"
+          onClick={() => {
+            void openRandomImage();
+          }}
+          disabled={imageLoading}
+        >
+          <Shuffle aria-hidden="true" />
+          随机出图
+        </Button>
+      </div>
 
       {inspect?.needs_user_choice ? (
         <div className="flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 p-2 text-[11px] leading-relaxed text-warning">

@@ -9,6 +9,7 @@ import {
   Play,
   RotateCcw,
   Scissors,
+  Shuffle,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -37,6 +38,7 @@ export function ActionBar(): React.JSX.Element {
   const task = useWorkspaceStore((state) => state.task);
   const visible = useWorkspaceStore((state) => state.visible);
   const importFromDialog = useWorkspaceStore((state) => state.importFromDialog);
+  const openRandomImage = useWorkspaceStore((state) => state.openRandomImage);
   const convertImage = useWorkspaceStore((state) => state.convertImage);
   const buildPack = useWorkspaceStore((state) => state.buildPack);
   const cancelTask = useWorkspaceStore((state) => state.cancelTask);
@@ -72,6 +74,21 @@ export function ActionBar(): React.JSX.Element {
         )}
         导入图片
       </Button>
+
+      <Tooltip label="从公开图源随机取一张横图">
+        <Button
+          size="sm"
+          variant="outline"
+          data-tour="random-image"
+          onClick={() => {
+            void openRandomImage();
+          }}
+          disabled={imageLoading}
+        >
+          <Shuffle aria-hidden="true" />
+          随机出图
+        </Button>
+      </Tooltip>
 
       <div className="flex min-w-0 items-center gap-1.5">
         {fileName ? (

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ConvertInfo, InspectInfo, PackPlanInfo, TaskState } from "./types";
-import { IDLE_TASK } from "./types";
+import type { ConvertInfo, InspectInfo, PackPlanInfo, RandomImageInfo, TaskState } from "./types";
+import { IDLE_TASK, RANDOM_SOURCES } from "./types";
 
 const backendMock = vi.hoisted(() => ({
   allowAssetPath: vi.fn(() => Promise.resolve(undefined)),
@@ -68,8 +68,21 @@ const PLAN: PackPlanInfo = {
   entries: [],
 };
 
-const RUNNING: TaskState = {
-  kind: "convert",
+const RANDOM_PICK: RandomImageInfo = {
+  path: "C:\\work\\random\\random-alcy-1.webp",
+  source_id: "alcy",
+  source_label: "t.alcy.cc · 二次元横图",
+  source_url: "https://t.alcy.cc/pc",
+  format: "WEBP",
+  original_format: "WEBP",
+  width: 1920,
+  height: 1080,
+  bytes: 512000,
+  content_type: "image/webp",
+  converted: false,
+};
+
+const RUNNING: TaskState = {  kind: "convert",
   taskId: "convert-test-1",
   status: "running",
   stage: "convert",
@@ -222,5 +235,81 @@ describe("workspace store", () => {
 
     useWorkspaceStore.getState().applyProgress("convert-test-1", "convert", 30, "回退");
     expect(useWorkspaceStore.getState().task.progress).toBe(50);
+  });
+
+  it("随机出图使用当前图源并保留预览地址", async () => {
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "random_image_fetch") return Promise.resolve(RANDOM_PICK);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+
+    await useWorkspaceStore.getState().openRandomImage();
+
+    const call = backendMock.requestResult.mock.calls.find(
+      ([method]) => method === "random_image_fetch",
+    );
+    expect(call?.[1]).toMatchObject({
+      source: RANDOM_SOURCES[0]?.url,
+      output_dir: "C:\\work\\random",
+    });
+
+    const state = useWorkspaceStore.getState().randomImage;
+    expect(state.open).toBe(true);
+    expect(state.loading).toBe(false);
+    expect(state.pick?.path).toBe(RANDOM_PICK.path);
+    expect(state.pickUrl).toBe(`asset://${RANDOM_PICK.path}`);
+    // 下一次从下一个图源开始轮换
+    expect(state.sourceIndex).toBe(1 % RANDOM_SOURCES.length);
+  });
+
+  it("随机出图逐个图源重试，全部失败才报错", async () => {
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "random_image_fetch") return Promise.reject(new Error("站点超时"));
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+
+    await useWorkspaceStore.getState().openRandomImage();
+
+    const calls = backendMock.requestResult.mock.calls.filter(
+      ([method]) => method === "random_image_fetch",
+    );
+    expect(calls).toHaveLength(RANDOM_SOURCES.length);
+
+    const state = useWorkspaceStore.getState().randomImage;
+    expect(state.loading).toBe(false);
+    expect(state.pick).toBeNull();
+    expect(state.error).toContain("所有图源");
+    expect(state.failures).toHaveLength(RANDOM_SOURCES.length);
+  });
+
+  it("「就这张」把随机图片交给导入流程并关闭对话框", async () => {
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "random_image_fetch") return Promise.resolve(RANDOM_PICK);
+      if (method === "inspect_image") return Promise.resolve(INSPECT);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+
+    await useWorkspaceStore.getState().openRandomImage();
+    await useWorkspaceStore.getState().acceptRandomImage();
+
+    const state = useWorkspaceStore.getState();
+    expect(state.randomImage.open).toBe(false);
+    expect(state.randomImage.pick).toBeNull();
+    expect(state.imagePath).toBe(RANDOM_PICK.path);
+    expect(state.inspect?.width).toBe(2048);
+  });
+
+  it("关闭对话框不会导入任何图片", async () => {
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "random_image_fetch") return Promise.resolve(RANDOM_PICK);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+
+    await useWorkspaceStore.getState().openRandomImage();
+    useWorkspaceStore.getState().closeRandomImage();
+
+    const state = useWorkspaceStore.getState();
+    expect(state.randomImage.open).toBe(false);
+    expect(state.imagePath).toBeNull();
   });
 });

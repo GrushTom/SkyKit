@@ -175,6 +175,38 @@ class CtsExportResult:
 
 
 @dataclass(frozen=True)
+class RandomImageResult:
+    """随机出图结果：本地已校验的图片路径 + 来源信息。"""
+
+    path: str
+    source_id: str
+    source_label: str
+    source_url: str
+    format: str
+    original_format: str
+    width: int
+    height: int
+    bytes: int
+    content_type: str = ""
+    converted: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "source_id": self.source_id,
+            "source_label": self.source_label,
+            "source_url": self.source_url,
+            "format": self.format,
+            "original_format": self.original_format,
+            "width": self.width,
+            "height": self.height,
+            "bytes": self.bytes,
+            "content_type": self.content_type,
+            "converted": self.converted,
+        }
+
+
+@dataclass(frozen=True)
 class AdjustResult:
     """裁剪/缩放结果（写盘后返回路径与尺寸）。"""
 

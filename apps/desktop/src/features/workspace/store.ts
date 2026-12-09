@@ -19,6 +19,7 @@ import {
   createTaskId,
   DEFAULT_LAYOUT,
   DEFAULT_PACK,
+  DEFAULT_RANDOM_CATEGORY,
   DEFAULT_SKY,
   DEFAULT_VISIBILITY,
   errorMessage,
@@ -26,6 +27,7 @@ import {
   IMAGE_KINDS,
   isSupportedImagePath,
   packFormatFor,
+  RANDOM_CATEGORIES,
   RANDOM_SOURCES,
   type AdjustInfo,
   type ConvertInfo,
@@ -51,6 +53,8 @@ export interface RandomImageState {
   pick: RandomImageInfo | null;
   pickUrl: string | null;
   error: string | null;
+  /** 当前选择的图片类型（`RANDOM_CATEGORIES` 的 id）。 */
+  category: string;
   sourceIndex: number;
   failures: string[];
 }
@@ -61,6 +65,7 @@ const IDLE_RANDOM: RandomImageState = {
   pick: null,
   pickUrl: null,
   error: null,
+  category: DEFAULT_RANDOM_CATEGORY,
   sourceIndex: 0,
   failures: [],
 };
@@ -101,6 +106,7 @@ interface WorkspaceState {
   importPath: (path: string, options?: { adjusted?: boolean }) => Promise<void>;
   openRandomImage: () => Promise<void>;
   closeRandomImage: () => void;
+  setRandomCategory: (category: string) => Promise<void>;
   drawRandomImage: () => Promise<void>;
   acceptRandomImage: () => Promise<void>;
   clearImage: () => void;
@@ -339,6 +345,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set((state) => ({ randomImage: { ...state.randomImage, open: false } }));
       },
 
+      setRandomCategory: async (category) => {
+        if (!RANDOM_CATEGORIES.some((item) => item.id === category)) return;
+        const changed = get().randomImage.category !== category;
+        set((state) => ({
+          randomImage: {
+            ...state.randomImage,
+            category,
+            pick: changed ? null : state.randomImage.pick,
+            pickUrl: changed ? null : state.randomImage.pickUrl,
+            error: null,
+            failures: [],
+            sourceIndex: 0,
+          },
+        }));
+        if (changed && get().randomImage.open && get().workDir) {
+          await get().drawRandomImage();
+        }
+      },
+
       drawRandomImage: async () => {
         const workDir = get().workDir;
         if (!workDir) {
@@ -365,6 +390,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }));
 
         const failures: string[] = [];
+        const category = get().randomImage.category;
         for (let offset = 0; offset < RANDOM_SOURCES.length; offset += 1) {
           const index = (start + offset) % RANDOM_SOURCES.length;
           const source = RANDOM_SOURCES[index];
@@ -372,7 +398,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           try {
             const pick = await requestResult<RandomImageInfo>(
               "random_image_fetch",
-              { source: source.url, output_dir: `${workDir}\\random` },
+              {
+                source: source.url,
+                category,
+                output_dir: `${workDir}\\random`,
+              },
               { taskId: createTaskId("random") },
             );
             await allowAssetPath(pick.path);

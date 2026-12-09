@@ -293,21 +293,41 @@ export interface RandomSourceOption {
   url: string;
 }
 
+/** 随机出图的图片类型：镜像 Python `random_image.CATEGORIES`。 */
+export interface RandomCategoryOption {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export const RANDOM_CATEGORIES: readonly RandomCategoryOption[] = [
+  { id: "landscape", label: "风景", hint: "横向风景与自然照片，最适合做天空" },
+  { id: "pc", label: "电脑横图", hint: "桌面横版壁纸" },
+  { id: "anime", label: "动漫", hint: "二次元插画" },
+  { id: "ai", label: "AI 绘画", hint: "AI 生成插画（仅 uapis 提供）" },
+  { id: "mobile", label: "竖图", hint: "手机竖版，需要手动裁切" },
+  { id: "white", label: "白底素材", hint: "白底插图（仅 t.alcy.cc 提供）" },
+  { id: "random", label: "不限", hint: "各图源默认池混抽" },
+];
+
+/** 默认类型：做天空最常用的是风景图。 */
+export const DEFAULT_RANDOM_CATEGORY = "landscape";
+
 export const RANDOM_SOURCES: readonly RandomSourceOption[] = [
-  { id: "alcy", label: "t.alcy.cc · 二次元横图", url: "https://t.alcy.cc/pc" },
+  { id: "alcy", label: "t.alcy.cc · 栗次元", url: "https://t.alcy.cc/pc" },
   {
     id: "uapis",
-    label: "uapis.cn · ACG 横图",
+    label: "uapis.cn · 图库",
     url: "https://uapis.cn/api/v1/random/image?category=acg&type=pc",
   },
   {
     id: "zhuqiy",
-    label: "rimg.zhuqiy.top · 随机壁纸",
+    label: "rimg.zhuqiy.top · 壁纸",
     url: "https://rimg.zhuqiy.top/api/random",
   },
   {
     id: "paugram",
-    label: "api.paugram.com · 随机壁纸",
+    label: "api.paugram.com · 动漫壁纸",
     url: "https://api.paugram.com/wallpaper/",
   },
 ];
@@ -318,6 +338,8 @@ export interface RandomImageInfo {
   source_id: string;
   source_label: string;
   source_url: string;
+  category: string;
+  category_label: string;
   format: string;
   original_format: string;
   width: number;

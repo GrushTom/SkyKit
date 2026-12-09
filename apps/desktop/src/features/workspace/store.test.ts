@@ -71,8 +71,10 @@ const PLAN: PackPlanInfo = {
 const RANDOM_PICK: RandomImageInfo = {
   path: "C:\\work\\random\\random-alcy-1.webp",
   source_id: "alcy",
-  source_label: "t.alcy.cc · 二次元横图",
-  source_url: "https://t.alcy.cc/pc",
+  source_label: "t.alcy.cc · 栗次元",
+  source_url: "https://t.alcy.cc/fj",
+  category: "landscape",
+  category_label: "风景",
   format: "WEBP",
   original_format: "WEBP",
   width: 1920,
@@ -250,6 +252,7 @@ describe("workspace store", () => {
     );
     expect(call?.[1]).toMatchObject({
       source: RANDOM_SOURCES[0]?.url,
+      category: "landscape",
       output_dir: "C:\\work\\random",
     });
 
@@ -311,5 +314,31 @@ describe("workspace store", () => {
     const state = useWorkspaceStore.getState();
     expect(state.randomImage.open).toBe(false);
     expect(state.imagePath).toBeNull();
+  });
+
+  it("切换类型会立刻按新类型重抽", async () => {
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "random_image_fetch") return Promise.resolve(RANDOM_PICK);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+
+    await useWorkspaceStore.getState().openRandomImage();
+    backendMock.requestResult.mockClear();
+
+    await useWorkspaceStore.getState().setRandomCategory("anime");
+
+    const call = backendMock.requestResult.mock.calls.find(
+      ([method]) => method === "random_image_fetch",
+    );
+    expect(call?.[1]).toMatchObject({ category: "anime" });
+    expect(useWorkspaceStore.getState().randomImage.category).toBe("anime");
+  });
+
+  it("非法类型被忽略，不会发起请求", async () => {
+    const before = useWorkspaceStore.getState().randomImage.category;
+    backendMock.requestResult.mockClear();
+    await useWorkspaceStore.getState().setRandomCategory("火星");
+    expect(useWorkspaceStore.getState().randomImage.category).toBe(before);
+    expect(backendMock.requestResult).not.toHaveBeenCalled();
   });
 });

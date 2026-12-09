@@ -17,6 +17,13 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useOnboardingStore } from "@/features/onboarding";
@@ -24,6 +31,7 @@ import { cn } from "@/lib/utils";
 
 import { useDockStore } from "../dock-store";
 import { useWorkspaceStore } from "../store";
+import { RANDOM_CATEGORIES } from "../types";
 
 import { ImageAdjustDialog } from "./ImageAdjustDialog";
 
@@ -39,6 +47,8 @@ export function ActionBar(): React.JSX.Element {
   const visible = useWorkspaceStore((state) => state.visible);
   const importFromDialog = useWorkspaceStore((state) => state.importFromDialog);
   const openRandomImage = useWorkspaceStore((state) => state.openRandomImage);
+  const randomCategory = useWorkspaceStore((state) => state.randomImage.category);
+  const setRandomCategory = useWorkspaceStore((state) => state.setRandomCategory);
   const convertImage = useWorkspaceStore((state) => state.convertImage);
   const buildPack = useWorkspaceStore((state) => state.buildPack);
   const cancelTask = useWorkspaceStore((state) => state.cancelTask);
@@ -52,6 +62,9 @@ export function ActionBar(): React.JSX.Element {
   const canBuild =
     Boolean(imagePath) && Boolean(pack.outputDir) && !busy && !needsKindChoice;
   const fileName = imagePath?.split(/[\\/]/).pop() ?? null;
+  const activeCategory = RANDOM_CATEGORIES.find(
+    (item) => item.id === randomCategory,
+  );
 
   return (
     <div
@@ -75,7 +88,7 @@ export function ActionBar(): React.JSX.Element {
         导入图片
       </Button>
 
-      <Tooltip label="从公开图源随机取一张横图">
+      <Tooltip label="从公开图源随机取一张图，可先选类型">
         <Button
           size="sm"
           variant="outline"
@@ -88,6 +101,31 @@ export function ActionBar(): React.JSX.Element {
           <Shuffle aria-hidden="true" />
           随机出图
         </Button>
+      </Tooltip>
+
+      <Tooltip label={activeCategory?.hint ?? "随机出图的图片类型"}>
+        <Select
+          value={randomCategory}
+          onValueChange={(value) => {
+            void setRandomCategory(value);
+          }}
+          disabled={imageLoading}
+        >
+          <SelectTrigger
+            aria-label="随机出图类型"
+            data-tour="random-category"
+            className="h-7 w-[104px] rounded-md border-border bg-card text-xs shadow-xs"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RANDOM_CATEGORIES.map((item) => (
+              <SelectItem key={item.id} value={item.id} className="text-xs">
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </Tooltip>
 
       <div className="flex min-w-0 items-center gap-1.5">

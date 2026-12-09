@@ -10,8 +10,9 @@ from .pack import (
     export_cts_faces_from_file,
     plan_pack_from_file,
 )
+from .random_image import CATEGORIES as RANDOM_IMAGE_CATEGORIES
 from .random_image import SOURCES as RANDOM_IMAGE_SOURCES
-from .random_image import fetch_random_image
+from .random_image import category_support, fetch_random_image
 from .results import (
     AdjustResult,
     ConvertResult,
@@ -25,6 +26,7 @@ from .results import (
 __all__ = [
     "FACES_DIR_NAME",
     "SKY_FILE_NAME",
+    "RANDOM_IMAGE_CATEGORIES",
     "RANDOM_IMAGE_SOURCES",
     "AdjustResult",
     "ConvertResult",
@@ -34,6 +36,7 @@ __all__ = [
     "PackResult",
     "RandomImageResult",
     "build_pack_from_file",
+    "category_support",
     "convert_to_directory",
     "crop_to_file",
     "export_cts_faces_from_file",

@@ -75,7 +75,12 @@ def _avif_bytes() -> bytes:
 
 def _allow(base: str, *paths: str) -> tuple[RandomSource, ...]:
     return tuple(
-        RandomSource(f"local{index}", f"本地图源 {index}", f"{base}{path}")
+        RandomSource(
+            f"local{index}",
+            f"本地图源 {index}",
+            f"{base}{path}",
+            {"random": f"{base}{path}"},
+        )
         for index, path in enumerate(paths)
     )
 
@@ -127,7 +132,14 @@ def test_download_limit_is_enforced(
 
 
 def test_network_failure_is_reported(tmp_path: Path) -> None:
-    allowed = (RandomSource("dead", "关闭的端口", "http://127.0.0.1:9/x.png"),)
+    allowed = (
+        RandomSource(
+            "dead",
+            "关闭的端口",
+            "http://127.0.0.1:9/x.png",
+            {"random": "http://127.0.0.1:9/x.png"},
+        ),
+    )
     with pytest.raises(BackendError) as excinfo:
         fetch_random_image("dead", tmp_path, allowed=allowed)
     assert excinfo.value.code == "NETWORK_FAILED"
@@ -163,3 +175,44 @@ def test_bundled_sources_are_https_and_unique() -> None:
     assert len(ids) == len(set(ids))
     assert len(urls) == len(set(urls))
     assert all(url.startswith("https://") for url in urls)
+    for item in ri.SOURCES:
+        assert item.variants, f"{item.id} 至少要有一个类型"
+        assert all(url.startswith("https://") for url in item.variants.values())
+
+
+def test_every_category_has_at_least_one_source() -> None:
+    support = {entry["id"]: entry for entry in ri.category_support()}
+    assert set(support) == {item.id for item in ri.CATEGORIES}
+    for category, entry in support.items():
+        assert entry["sources"], f"类型 {category} 没有任何图源"
+        assert all(isinstance(name, str) and name for name in entry["sources"])
+
+
+def test_category_routes_to_the_variant_url(tmp_path: Path, server: str) -> None:
+    source = RandomSource(
+        "multi",
+        "多类型图源",
+        f"{server}/a.png",
+        {"random": f"{server}/a.png", "landscape": f"{server}/b.jpg"},
+    )
+    result = fetch_random_image(
+        "multi", tmp_path, category="landscape", allowed=(source,)
+    )
+    assert result.category == "landscape"
+    assert result.category_label == "风景"
+    assert result.source_url == f"{server}/b.jpg"
+    assert Path(result.path).suffix == ".jpg"
+
+
+def test_unsupported_category_is_rejected(tmp_path: Path, server: str) -> None:
+    allowed = _allow(server, "/a.png")
+    with pytest.raises(BackendError) as excinfo:
+        fetch_random_image("local0", tmp_path, category="ai", allowed=allowed)
+    assert excinfo.value.code == "SOURCE_NOT_ALLOWED"
+
+
+def test_unknown_category_is_rejected(tmp_path: Path, server: str) -> None:
+    allowed = _allow(server, "/a.png")
+    with pytest.raises(BackendError) as excinfo:
+        fetch_random_image("local0", tmp_path, category="火星", allowed=allowed)
+    assert excinfo.value.code == "INVALID_ARGUMENT"

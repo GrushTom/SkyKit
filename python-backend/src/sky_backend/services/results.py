@@ -187,6 +187,8 @@ class RandomImageResult:
     width: int
     height: int
     bytes: int
+    category: str = "random"
+    category_label: str = "不限"
     content_type: str = ""
     converted: bool = False
 
@@ -196,6 +198,8 @@ class RandomImageResult:
             "source_id": self.source_id,
             "source_label": self.source_label,
             "source_url": self.source_url,
+            "category": self.category,
+            "category_label": self.category_label,
             "format": self.format,
             "original_format": self.original_format,
             "width": self.width,

@@ -12,7 +12,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 from PIL import Image, UnidentifiedImageError
 
@@ -34,28 +34,121 @@ _USER_AGENT = "Mozilla/5.0 (compatible; SkyKit/random-image; +https://github.com
 
 
 @dataclass(frozen=True)
+class RandomCategory:
+    """用户可选的图片类型。"""
+
+    id: str
+    label: str
+    hint: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"id": self.id, "label": self.label, "hint": self.hint}
+
+
+#: 用户可选的图片类型（顺序即前端下拉框顺序）。
+CATEGORIES: tuple[RandomCategory, ...] = (
+    RandomCategory("landscape", "风景", "横向风景与自然照片，最适合做天空"),
+    RandomCategory("pc", "电脑横图", "桌面横版壁纸"),
+    RandomCategory("anime", "动漫", "二次元插画"),
+    RandomCategory("ai", "AI 绘画", "AI 生成插画（仅 uapis 提供）"),
+    RandomCategory("mobile", "竖图", "手机竖版，需要手动裁切"),
+    RandomCategory("white", "白底素材", "白底插图（仅 t.alcy.cc 提供）"),
+    RandomCategory("random", "不限", "各图源默认池混抽"),
+)
+
+
+@dataclass(frozen=True)
 class RandomSource:
     """一个可用的随机图源。"""
 
     id: str
     label: str
     url: str
+    #: 类型 id → 该类型下的实际请求地址；缺省表示该图源没有这个类型。
+    variants: Mapping[str, str]
 
-    def to_dict(self) -> dict[str, str]:
-        return {"id": self.id, "label": self.label, "url": self.url}
+    def url_for(self, category: str) -> str | None:
+        return self.variants.get(category)
 
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "label": self.label,
+            "url": self.url,
+            "categories": sorted(self.variants),
+        }
+
+
+_ALCY = "https://t.alcy.cc"
+_UAPIS = "https://uapis.cn/api/v1/random/image"
+_ZHUQIY = "https://rimg.zhuqiy.top/api/random"
+_PAUGRAM = "https://api.paugram.com/wallpaper/"
 
 #: 权威图源白名单（前端另有一份展示用副本，两处必须一致）。
 SOURCES: tuple[RandomSource, ...] = (
-    RandomSource("alcy", "t.alcy.cc · 二次元横图", "https://t.alcy.cc/pc"),
+    RandomSource(
+        "alcy",
+        "t.alcy.cc · 栗次元",
+        f"{_ALCY}/pc",
+        {
+            "random": f"{_ALCY}/ycy",
+            "landscape": f"{_ALCY}/fj",
+            "pc": f"{_ALCY}/pc",
+            "anime": f"{_ALCY}/moe",
+            "mobile": f"{_ALCY}/mp",
+            "white": f"{_ALCY}/bd",
+        },
+    ),
     RandomSource(
         "uapis",
-        "uapis.cn · ACG 横图",
-        "https://uapis.cn/api/v1/random/image?category=acg&type=pc",
+        "uapis.cn · 图库",
+        f"{_UAPIS}?category=acg&type=pc",
+        {
+            "random": _UAPIS,
+            "landscape": f"{_UAPIS}?category=landscape",
+            "pc": f"{_UAPIS}?category=pc_wallpaper",
+            "anime": f"{_UAPIS}?category=acg",
+            "ai": f"{_UAPIS}?category=ai_drawing",
+            "mobile": f"{_UAPIS}?category=mobile_wallpaper",
+        },
     ),
-    RandomSource("zhuqiy", "rimg.zhuqiy.top · 随机壁纸", "https://rimg.zhuqiy.top/api/random"),
-    RandomSource("paugram", "api.paugram.com · 随机壁纸", "https://api.paugram.com/wallpaper/"),
+    RandomSource(
+        "zhuqiy",
+        "rimg.zhuqiy.top · 壁纸",
+        _ZHUQIY,
+        {"random": _ZHUQIY, "pc": f"{_ZHUQIY}?type=pc", "mobile": f"{_ZHUQIY}?type=mb"},
+    ),
+    RandomSource(
+        "paugram",
+        "api.paugram.com · 动漫壁纸",
+        _PAUGRAM,
+        {"random": _PAUGRAM, "pc": _PAUGRAM, "anime": _PAUGRAM},
+    ),
 )
+
+
+def _resolve_category(category: str) -> RandomCategory:
+    wanted = (category or "random").strip()
+    for item in CATEGORIES:
+        if wanted == item.id:
+            return item
+    raise BackendError(
+        "INVALID_ARGUMENT",
+        f"未知的图片类型：{wanted}",
+        {"allowed": [item.id for item in CATEGORIES]},
+    )
+
+
+def category_support(sources: Sequence[RandomSource] | None = None) -> list[dict[str, object]]:
+    """返回每个类型支持的图源，供 health 与前端诊断使用。"""
+    pool = SOURCES if sources is None else tuple(sources)
+    return [
+        {
+            **item.to_dict(),
+            "sources": [entry.id for entry in pool if entry.url_for(item.id)],
+        }
+        for item in CATEGORIES
+    ]
 
 
 def _resolve_source(source: str, allowed: Sequence[RandomSource]) -> RandomSource:
@@ -63,7 +156,7 @@ def _resolve_source(source: str, allowed: Sequence[RandomSource]) -> RandomSourc
     if not wanted:
         raise BackendError("INVALID_ARGUMENT", "缺少图源：source 不能为空")
     for item in allowed:
-        if wanted in (item.id, item.url):
+        if wanted == item.id or wanted == item.url or wanted in item.variants.values():
             return item
     raise BackendError(
         "SOURCE_NOT_ALLOWED",
@@ -156,15 +249,27 @@ def fetch_random_image(
     source: str,
     output_dir: str | Path,
     *,
+    category: str = "random",
     progress: Callable[[int, str], None] | None = None,
     allowed: Sequence[RandomSource] | None = None,
 ) -> RandomImageResult:
     """抓取一张随机图片到 ``output_dir``。
 
-    ``source`` 可以是图源 id 或 URL；``allowed`` 仅供测试注入白名单。
+    ``source`` 可以是图源 id 或白名单中的 URL，``category`` 是 :data:`CATEGORIES` 的 id；
+    ``allowed`` 仅供测试注入白名单。
     """
     sources = SOURCES if allowed is None else tuple(allowed)
     resolved = _resolve_source(source, sources)
+    chosen = _resolve_category(category)
+    target_url = resolved.url_for(chosen.id)
+    if target_url is None:
+        supported = [item.label for item in sources if item.url_for(chosen.id)]
+        raise BackendError(
+            "SOURCE_NOT_ALLOWED",
+            f"{resolved.label} 没有「{chosen.label}」类型的图片",
+            {"supported": supported},
+        )
+
     directory = Path(output_dir)
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -172,7 +277,7 @@ def fetch_random_image(
         raise translate_image_error(exc, default="IO_ERROR") from exc
 
     _emit(progress, 10, f"连接 {resolved.label}")
-    data, content_type = _download(resolved.url)
+    data, content_type = _download(target_url)
 
     _emit(progress, 55, "校验图片")
     image_format, width, height = _probe(data)
@@ -183,7 +288,7 @@ def fetch_random_image(
 
     _emit(progress, 80, "写入本地")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    stem = f"random-{resolved.id}-{stamp}"
+    stem = f"random-{resolved.id}-{chosen.id}-{stamp}"
     path, saved_format, converted = _save(data, directory, stem, image_format)
     _prune(directory)
 
@@ -192,7 +297,9 @@ def fetch_random_image(
         path=str(path),
         source_id=resolved.id,
         source_label=resolved.label,
-        source_url=resolved.url,
+        source_url=target_url,
+        category=chosen.id,
+        category_label=chosen.label,
         format=saved_format,
         original_format=image_format,
         width=width,
@@ -209,10 +316,13 @@ def _emit(progress: Callable[[int, str], None] | None, percent: int, message: st
 
 
 __all__ = [
+    "CATEGORIES",
     "DOWNLOAD_TIMEOUT",
     "KEEP_FILES",
     "MAX_DOWNLOAD_BYTES",
     "SOURCES",
+    "RandomCategory",
     "RandomSource",
+    "category_support",
     "fetch_random_image",
 ]

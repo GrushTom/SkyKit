@@ -12,10 +12,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { useWorkspaceStore } from "../store";
-import { formatBytes, RANDOM_SOURCES } from "../types";
+import { formatBytes, RANDOM_CATEGORIES, RANDOM_SOURCES } from "../types";
 
 /**
  * 随机出图：从公开图源取一张横图，用户可「换一张」直到满意，再「就这张」导入。
@@ -28,8 +35,10 @@ export function RandomImageDialog(): React.JSX.Element {
   const closeRandomImage = useWorkspaceStore((state) => state.closeRandomImage);
   const drawRandomImage = useWorkspaceStore((state) => state.drawRandomImage);
   const acceptRandomImage = useWorkspaceStore((state) => state.acceptRandomImage);
+  const setRandomCategory = useWorkspaceStore((state) => state.setRandomCategory);
 
-  const { open, loading, pick, pickUrl, error, failures } = randomImage;
+  const { open, loading, pick, pickUrl, error, failures, category } = randomImage;
+  const activeHint = RANDOM_CATEGORIES.find((item) => item.id === category)?.hint ?? "";
   const [previewBroken, setPreviewBroken] = useState(false);
 
   // 换图后重置预览失败标记（渲染期间派生，避免额外 effect）。
@@ -55,9 +64,32 @@ export function RandomImageDialog(): React.JSX.Element {
             随机出图
           </DialogTitle>
           <DialogDescription>
-            从公开图源取一张横图，满意就导入；导入后的转换、打包仍由你自己决定。
+            从公开图源取一张图，满意就导入；导入后的转换、打包仍由你自己决定。
           </DialogDescription>
         </DialogHeader>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">类型</span>
+          <Select
+            value={category}
+            onValueChange={(value) => {
+              void setRandomCategory(value);
+            }}
+            disabled={loading}
+          >
+            <SelectTrigger aria-label="图片类型" className="h-7 w-28 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {RANDOM_CATEGORIES.map((item) => (
+                <SelectItem key={item.id} value={item.id} className="text-xs">
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-[11px] text-muted-foreground">{activeHint}</span>
+        </div>
 
         <div className="relative grid min-h-56 place-items-center overflow-hidden rounded-md border border-border bg-canvas">
           {pick && pickUrl && !previewBroken ? (

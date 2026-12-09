@@ -27,6 +27,21 @@ Status: implemented
   全部失败才抛错并保留逐源失败文案。`acceptRandomImage` 只调用既有 `importPath(pick.path)`，因此「就这张」之后
   的识别、转换、预览、打包全部走原有流程——用户仍然决定下一步做什么。
 
+### 追加（0.5.5）：按类型出图
+
+四个图源各自支持的类型并不相同，而且**参数语义完全不一样**：t.alcy.cc 用路径段（`/fj` `/pc` `/bd` …），
+uapis.cn 用 `?category=`，rimg.zhuqiy.top 只认 `?type=pc|mb`（其它值静默回退 pc），api.paugram.com 只有
+1920×1080 白底动漫壁纸、没有分类参数。把「类型」直接做成四个参数会泄漏实现差异，因此：
+
+- **统一 7 个类型**：`landscape` / `pc` / `anime` / `ai` / `mobile` / `white` / `random`（风景 / 电脑横图 / 动漫 /
+  AI 绘画 / 竖图 / 白底素材 / 不限），默认 **风景**——做天空最贴切，也让首屏结果稳定。
+- **每个图源声明自己能服务哪些类型**（`RandomSource.variants`），没有就跳过，绝不把 `/moe` 当成竖图凑数。
+  `random_image_fetch` 新增可选参数 `category`；未知类型 `INVALID_ARGUMENT`，该源不支持则 `SOURCE_NOT_ALLOWED`
+  并在 `details.supported` 列出真正支持的源。
+- **`health` 直接回报能力矩阵**（`random_image_categories`：类型 → 支持它的源），前端下拉与 sidecar 永远同源。
+- **UI**：「随机出图」按钮右侧加一个 104px 的类型下拉，和对话框内的下拉共享同一份 store 状态；在对话框里改类型
+  会立刻按新类型重抽。
+
 ## Alternatives considered
 
 1. **前端 `fetch` 直连**：最省事，但 WebView 受 CORS 限制，几个图源都不带 `Access-Control-Allow-Origin`，
@@ -35,6 +50,10 @@ Status: implemented
    Python 做校验，等于把一条直线拆成两跳。sidecar 本来就有任务/事件模型和图片校验，放在这里最短。
 3. **用系统「另存为」让用户自己下载**：等于没做这个功能。
 4. **只用一个图源**：单点故障。四个源里任一挂掉时自动顺延，代价只是多一次失败记录。
+5. **照搬每个源的原生参数**（如 `?category=pc_wallpaper`）：实现最省，但下拉里会出现九个近义项、还得解释哪一项
+   在哪个源里无效；用户要的是「我要什么样的图」，不是某个站的参数表。
+6. **在图源列表里按类型选源**（不做类型，让用户直接选「白底」= alcy）：能省掉一层映射，但一旦某个源挂了，
+   同一类型就没有替补，而且下拉会变成「源 × 类型」的笛卡尔积。
 
 ## Consequences
 

@@ -15,6 +15,7 @@ from ..models.settings import ImageKind
 from ..services import (
     RANDOM_IMAGE_SOURCES,
     build_pack_from_file,
+    category_support,
     convert_to_directory,
     crop_to_file,
     export_cts_faces_from_file,
@@ -133,6 +134,7 @@ def handle_health(params: dict[str, Any], _context: TaskContext) -> dict[str, An
         "qt_required": False,
         "methods": list(METHODS),
         "random_image_sources": [item.to_dict() for item in RANDOM_IMAGE_SOURCES],
+        "random_image_categories": category_support(),
     }
 
 
@@ -258,12 +260,15 @@ def handle_random_image_fetch(
     params: dict[str, Any], context: TaskContext
 ) -> dict[str, Any]:
     """从白名单图源抓一张随机图片到工作目录（网络在后台线程执行）。"""
-    reject_unknown(params, frozenset({"source", "output_dir"}))
+    reject_unknown(params, frozenset({"source", "category", "output_dir"}))
     source = get_str(params, "source", required=True)
     output_dir = get_str(params, "output_dir", required=True)
+    category = get_str(params, "category", required=False) or "random"
     assert source is not None and output_dir is not None
     context.check_cancelled()
-    result = fetch_random_image(source, output_dir, progress=context.progress)
+    result = fetch_random_image(
+        source, output_dir, category=category, progress=context.progress
+    )
     context.check_cancelled()
     return result.to_dict()
 

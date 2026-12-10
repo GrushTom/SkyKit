@@ -41,6 +41,7 @@ _METHOD_STAGES = {
     "adjust_image": "adjust",
     "inspect_image": "inspect",
     "random_image_fetch": "random",
+    "recolor_image": "recolor",
     "health": "health",
 }
 

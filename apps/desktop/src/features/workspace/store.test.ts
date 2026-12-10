@@ -1,7 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ConvertInfo, InspectInfo, PackPlanInfo, RandomImageInfo, TaskState } from "./types";
-import { IDLE_TASK, RANDOM_SOURCES } from "./types";
+import type {
+  ConvertInfo,
+  InspectInfo,
+  PackPlanInfo,
+  RandomImageInfo,
+  RecolorInfo,
+  TaskState,
+} from "./types";
+import { IDLE_TASK, RANDOM_SOURCES, RECOLOR_PRESETS } from "./types";
+
+const RECOLOR_PICK: RecolorInfo = {
+  path: "C:\\work\\recolor\\recolor-pano-ff8a3c-auto.png",
+  source: "C:\\img\\pano.png",
+  color: "#FF8A3C",
+  mode: "auto",
+  width: 2048,
+  height: 1024,
+  bytes: 4096,
+  changed: true,
+};
 
 const backendMock = vi.hoisted(() => ({
   allowAssetPath: vi.fn(() => Promise.resolve(undefined)),
@@ -340,5 +358,108 @@ describe("workspace store", () => {
     await useWorkspaceStore.getState().setRandomCategory("火星");
     expect(useWorkspaceStore.getState().randomImage.category).toBe(before);
     expect(backendMock.requestResult).not.toHaveBeenCalled();
+  });
+
+  it("没有导入图片时换色只给提示，不请求后端", async () => {
+    useWorkspaceStore.setState({ imagePath: null, workDir: "C:\\work" });
+    backendMock.requestResult.mockClear();
+
+    await useWorkspaceStore.getState().openRecolor();
+
+    expect(useWorkspaceStore.getState().task.error).toContain("请先导入图片");
+    expect(useWorkspaceStore.getState().recolor.open).toBe(false);
+    expect(backendMock.requestResult).not.toHaveBeenCalled();
+  });
+
+  it("换色立即生成预览，并把换色结果作为当前图片", async () => {
+    useWorkspaceStore.setState({
+      imagePath: "C:\\img\\pano.png",
+      originalPath: "C:\\img\\pano.png",
+      workDir: "C:\\work",
+    });
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "recolor_image") return Promise.resolve(RECOLOR_PICK);
+      if (method === "inspect_image") return Promise.resolve(INSPECT);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+
+    await useWorkspaceStore.getState().openRecolor();
+
+    const call = backendMock.requestResult.mock.calls.find(
+      ([method]) => method === "recolor_image",
+    );
+    expect(call?.[1]).toMatchObject({
+      source: "C:\\img\\pano.png",
+      output_dir: "C:\\work",
+      color: RECOLOR_PRESETS[0]?.color,
+      mode: "auto",
+      strength: 1,
+    });
+
+    const state = useWorkspaceStore.getState();
+    expect(state.recolor.open).toBe(true);
+    expect(state.recolor.preview?.path).toBe(RECOLOR_PICK.path);
+    expect(state.recolor.previewUrl).toBe(`asset://${RECOLOR_PICK.path}`);
+    // 换色结果成为工作图，3D / 2D 预览直接显示换色后的天空
+    expect(state.imagePath).toBe(RECOLOR_PICK.path);
+    expect(state.originalPath).toBe("C:\\img\\pano.png");
+    expect(state.adjusted).toBe(true);
+  });
+
+  it("换色参数变化后防抖一次，并从原图重算", async () => {
+    useWorkspaceStore.setState({
+      imagePath: "C:\\img\\pano.png",
+      originalPath: "C:\\img\\pano.png",
+      workDir: "C:\\work",
+    });
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "recolor_image") return Promise.resolve(RECOLOR_PICK);
+      if (method === "inspect_image") return Promise.resolve(INSPECT);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+    await useWorkspaceStore.getState().openRecolor();
+    backendMock.requestResult.mockClear();
+
+    vi.useFakeTimers();
+    try {
+      useWorkspaceStore.getState().setRecolorParams({ color: "#7BE0C0", mode: "duo" });
+      useWorkspaceStore.getState().setRecolorParams({ strength: 0.5 });
+      expect(backendMock.requestResult).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(260);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const calls = backendMock.requestResult.mock.calls.filter(
+      ([method]) => method === "recolor_image",
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[1]).toMatchObject({
+      source: "C:\\img\\pano.png",
+      color: "#7BE0C0",
+      mode: "duo",
+      strength: 0.5,
+    });
+  });
+
+  it("还原原色回到换色前的图片", async () => {
+    useWorkspaceStore.setState({
+      imagePath: "C:\\img\\pano.png",
+      originalPath: "C:\\img\\pano.png",
+      workDir: "C:\\work",
+    });
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "recolor_image") return Promise.resolve(RECOLOR_PICK);
+      if (method === "inspect_image") return Promise.resolve(INSPECT);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+    await useWorkspaceStore.getState().openRecolor();
+
+    await useWorkspaceStore.getState().resetRecolor();
+
+    const state = useWorkspaceStore.getState();
+    expect(state.imagePath).toBe("C:\\img\\pano.png");
+    expect(state.recolor.preview).toBeNull();
+    expect(state.adjusted).toBe(false);
   });
 });

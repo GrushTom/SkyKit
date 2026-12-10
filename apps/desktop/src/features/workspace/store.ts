@@ -20,6 +20,7 @@ import {
   DEFAULT_LAYOUT,
   DEFAULT_PACK,
   DEFAULT_RANDOM_CATEGORY,
+  DEFAULT_RECOLOR_MODE,
   DEFAULT_SKY,
   DEFAULT_VISIBILITY,
   errorMessage,
@@ -29,6 +30,7 @@ import {
   packFormatFor,
   RANDOM_CATEGORIES,
   RANDOM_SOURCES,
+  RECOLOR_PRESETS,
   type AdjustInfo,
   type ConvertInfo,
   type CtsExportInfo,
@@ -41,6 +43,8 @@ import {
   type PackPlanInfo,
   type PackSettingsState,
   type RandomImageInfo,
+  type RecolorInfo,
+  type RecolorModeValue,
   type SkySettings,
   type TaskKind,
   type TaskState,
@@ -69,6 +73,38 @@ const IDLE_RANDOM: RandomImageState = {
   sourceIndex: 0,
   failures: [],
 };
+
+/** 一键换色对话框状态（实时预览，不落盘）。 */
+export interface RecolorState {
+  open: boolean;
+  busy: boolean;
+  /** 目标主色（`#RRGGBB`）。 */
+  color: string;
+  mode: RecolorModeValue;
+  /** 换色强度 0..1，1 表示完全换色。 */
+  strength: number;
+  preview: RecolorInfo | null;
+  previewUrl: string | null;
+  error: string | null;
+  /** 换色前的图片路径：每次预览都从它重新算，避免反复叠加。 */
+  basePath: string | null;
+}
+
+const IDLE_RECOLOR: RecolorState = {
+  open: false,
+  busy: false,
+  color: RECOLOR_PRESETS[0]?.color ?? "#FF8A3C",
+  mode: DEFAULT_RECOLOR_MODE,
+  strength: 1,
+  preview: null,
+  previewUrl: null,
+  error: null,
+  basePath: null,
+};
+
+/** 换色预览的防抖计时器与请求序号（后发请求覆盖先发结果）。 */
+let recolorTimer: ReturnType<typeof setTimeout> | null = null;
+let recolorSeq = 0;
 
 interface WorkspaceState {
   initialized: boolean;
@@ -99,6 +135,7 @@ interface WorkspaceState {
   layout: LayoutState;
   visible: PanelVisibility;
   randomImage: RandomImageState;
+  recolor: RecolorState;
   lastAction: string | null;
 
   initialize: () => Promise<void>;
@@ -109,6 +146,15 @@ interface WorkspaceState {
   setRandomCategory: (category: string) => Promise<void>;
   drawRandomImage: () => Promise<void>;
   acceptRandomImage: () => Promise<void>;
+  openRecolor: () => Promise<void>;
+  closeRecolor: () => void;
+  setRecolorParams: (patch: {
+    color?: string;
+    mode?: RecolorModeValue;
+    strength?: number;
+  }) => void;
+  previewRecolor: () => Promise<void>;
+  resetRecolor: () => Promise<void>;
   clearImage: () => void;
   convertImage: () => Promise<void>;
   planPack: () => Promise<void>;
@@ -252,6 +298,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       layout: DEFAULT_LAYOUT,
       visible: DEFAULT_VISIBILITY,
       randomImage: IDLE_RANDOM,
+      recolor: IDLE_RECOLOR,
       lastAction: null,
 
       initialize: async () => {
@@ -444,13 +491,127 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         await get().importPath(pick.path);
       },
 
+      openRecolor: async () => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ task: taskError("recolor", "请先导入图片，再一键换色") });
+          return;
+        }
+        if (!state.workDir) {
+          set({ task: taskError("recolor", "工作目录尚未就绪，请稍后重试") });
+          return;
+        }
+        set((current) => ({
+          recolor: {
+            ...current.recolor,
+            open: true,
+            error: null,
+            // 始终从「真正的原图」出发，反复调参不会叠加失真。
+            basePath: current.originalPath ?? state.imagePath,
+          },
+        }));
+        await get().previewRecolor();
+      },
+
+      closeRecolor: () => {
+        if (recolorTimer) {
+          clearTimeout(recolorTimer);
+          recolorTimer = null;
+        }
+        recolorSeq += 1;
+        set((state) => ({ recolor: { ...state.recolor, open: false, busy: false } }));
+      },
+
+      setRecolorParams: (patch) => {
+        set((state) => ({ recolor: { ...state.recolor, ...patch, error: null } }));
+        if (recolorTimer) clearTimeout(recolorTimer);
+        // 拖动滑杆时只在停手 220ms 后算一次，避免连续请求把 sidecar 打满。
+        recolorTimer = setTimeout(() => {
+          recolorTimer = null;
+          void get().previewRecolor();
+        }, 220);
+      },
+
+      previewRecolor: async () => {
+        const state = get();
+        const base = state.recolor.basePath ?? state.originalPath ?? state.imagePath;
+        const workDir = state.workDir;
+        if (!base || !workDir) {
+          set((current) => ({
+            recolor: { ...current.recolor, error: "还没有可换色的图片" },
+          }));
+          return;
+        }
+        const seq = recolorSeq + 1;
+        recolorSeq = seq;
+        set((current) => ({ recolor: { ...current.recolor, busy: true } }));
+        try {
+          const preview = await requestResult<RecolorInfo>(
+            "recolor_image",
+            {
+              source: base,
+              output_dir: workDir,
+              color: state.recolor.color,
+              mode: state.recolor.mode,
+              strength: state.recolor.strength,
+            },
+            { taskId: createTaskId("recolor") },
+          );
+          if (seq !== recolorSeq) return;
+          // 直接把换色结果作为当前工作图：3D / 2D 预览立刻显示换色后的天空。
+          await get().importPath(preview.path, { adjusted: true });
+          await allowAssetPath(preview.path);
+          const previewUrl = await toAssetUrl(preview.path);
+          if (seq !== recolorSeq) return;
+          set((current) => ({
+            recolor: {
+              ...current.recolor,
+              busy: false,
+              preview,
+              previewUrl,
+              error: null,
+            },
+            lastAction: `已换色为 ${preview.color}（${preview.mode}）`,
+          }));
+        } catch (error) {
+          if (seq !== recolorSeq) return;
+          set((current) => ({
+            recolor: {
+              ...current.recolor,
+              busy: false,
+              error: `换色失败：${errorMessage(error)}`,
+            },
+          }));
+        }
+      },
+
+      resetRecolor: async () => {
+        const state = get();
+        const base = state.recolor.basePath ?? state.originalPath;
+        if (!base) return;
+        set((current) => ({
+          recolor: { ...current.recolor, preview: null, previewUrl: null },
+        }));
+        await get().importPath(base, { adjusted: false });
+        set({
+          task: taskSuccess("recolor", "已还原原色"),
+          lastAction: "已还原原色",
+        });
+      },
+
       clearImage: () => {
+        if (recolorTimer) {
+          clearTimeout(recolorTimer);
+          recolorTimer = null;
+        }
+        recolorSeq += 1;
         set({
           imagePath: null,
           imageUrl: null,
           inspect: null,
           originalPath: null,
           adjusted: false,
+          recolor: { ...IDLE_RECOLOR },
           ctsExport: null,
           convert: null,
           skyUrl: null,

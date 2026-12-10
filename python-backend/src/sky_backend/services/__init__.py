@@ -13,6 +13,8 @@ from .pack import (
 from .random_image import CATEGORIES as RANDOM_IMAGE_CATEGORIES
 from .random_image import SOURCES as RANDOM_IMAGE_SOURCES
 from .random_image import category_support, fetch_random_image
+from .recolor import MODES as RECOLOR_MODES
+from .recolor import recolor_image
 from .results import (
     AdjustResult,
     ConvertResult,
@@ -28,6 +30,7 @@ __all__ = [
     "SKY_FILE_NAME",
     "RANDOM_IMAGE_CATEGORIES",
     "RANDOM_IMAGE_SOURCES",
+    "RECOLOR_MODES",
     "AdjustResult",
     "ConvertResult",
     "CtsExportResult",
@@ -43,6 +46,7 @@ __all__ = [
     "fetch_random_image",
     "inspect_image",
     "plan_pack_from_file",
+    "recolor_image",
     "stretch_to_file",
     "suggested_crop",
     "target_size_for_aspect",

@@ -10,6 +10,7 @@ import {
   FloatingCardsLayer,
   PreviewPanel,
   RandomImageDialog,
+  RecolorDialog,
   StatusBar,
   usePanelCardRegistry,
 } from "./components";
@@ -218,6 +219,7 @@ export function WorkspacePage(): React.JSX.Element {
 
       <FloatingCardsLayer registry={registry} />
       <RandomImageDialog />
+      <RecolorDialog />
       <StatusBar />
     </div>
   );

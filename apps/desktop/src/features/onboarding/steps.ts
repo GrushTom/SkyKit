@@ -63,6 +63,13 @@ export const TOUR_STEPS: TourStep[] = [
     placement: "bottom",
   },
   {
+    id: "recolor-image",
+    title: "天空换色",
+    body: "导入图片后点「换色」，选一个预设（黄昏、极光、樱花……）或自己取色。换色只重算色相、保留亮度，云层明暗不变；结果实时显示在 3D / 2D 预览里，不满意可「还原原色」。",
+    targets: ['[data-tour="recolor-image"]'],
+    placement: "bottom",
+  },
+  {
     id: "card-image-settings",
     title: "图片设置",
     body: "先确认图片类型（自动检测 / 全景 / 立方体贴图），再选单面分辨率。卡片底部会实时算出六面拼起来的总图尺寸，类型选错会导致转换失败。",

@@ -170,7 +170,7 @@ export const DEFAULT_PACK: PackSettingsState = {
   exportSkyPng: true,
 };
 
-export type TaskKind = "convert" | "build" | "adjust" | "export";
+export type TaskKind = "convert" | "build" | "adjust" | "export" | "recolor";
 export type TaskStatus = "idle" | "running" | "success" | "error";
 
 export interface TaskState {
@@ -347,4 +347,42 @@ export interface RandomImageInfo {
   bytes: number;
   content_type: string;
   converted: boolean;
+}
+
+/** 换色模式（与 Python `services.recolor.MODES` 对齐）。 */
+export type RecolorModeValue = "auto" | "hue" | "mono" | "duo" | "tri";
+
+/** 换色模式选项，顺序与后端一致。 */
+export const RECOLOR_MODES: readonly { id: RecolorModeValue; label: string; hint: string }[] = [
+  { id: "auto", label: "智能", hint: "按图片自身的色相分布自动选模式" },
+  { id: "hue", label: "换色相", hint: "只换色相，云的明暗层次完全保留" },
+  { id: "mono", label: "单色化", hint: "先单色化再上色，适合照片与多色素材" },
+  { id: "duo", label: "双色渐变", hint: "暗部与亮部各一个色标，做黄昏感" },
+  { id: "tri", label: "三色渐变", hint: "暗部 / 中间调 / 亮部三段，层次更丰富" },
+];
+
+export const DEFAULT_RECOLOR_MODE: RecolorModeValue = "auto";
+
+/** 一键换色的预设（点一下即可看到效果）。 */
+export const RECOLOR_PRESETS: readonly { id: string; label: string; color: string }[] = [
+  { id: "dusk", label: "黄昏", color: "#FF8A3C" },
+  { id: "dawn", label: "黎明", color: "#F4A9B8" },
+  { id: "aurora", label: "极光", color: "#7BE0C0" },
+  { id: "sakura", label: "樱花", color: "#F7B8CD" },
+  { id: "night", label: "夜色", color: "#7488FF" },
+  { id: "sand", label: "沙尘", color: "#D8B25A" },
+  { id: "wine", label: "酒红", color: "#C2334C" },
+  { id: "frost", label: "冰蓝", color: "#8FD3FF" },
+];
+
+/** 镜像 Python `RecolorResult`。 */
+export interface RecolorInfo {
+  path: string;
+  source: string;
+  color: string;
+  mode: string;
+  width: number;
+  height: number;
+  bytes: number;
+  changed: boolean;
 }

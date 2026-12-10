@@ -6,6 +6,7 @@ import {
   Loader2,
   PanelLeft,
   PanelRight,
+  Palette,
   Play,
   RotateCcw,
   Scissors,
@@ -47,6 +48,7 @@ export function ActionBar(): React.JSX.Element {
   const visible = useWorkspaceStore((state) => state.visible);
   const importFromDialog = useWorkspaceStore((state) => state.importFromDialog);
   const openRandomImage = useWorkspaceStore((state) => state.openRandomImage);
+  const openRecolor = useWorkspaceStore((state) => state.openRecolor);
   const randomCategory = useWorkspaceStore((state) => state.randomImage.category);
   const setRandomCategory = useWorkspaceStore((state) => state.setRandomCategory);
   const convertImage = useWorkspaceStore((state) => state.convertImage);
@@ -57,6 +59,7 @@ export function ActionBar(): React.JSX.Element {
   const resetDockLayout = useDockStore((state) => state.resetDockLayout);
 
   const busy = task.status === "running" || imageLoading;
+  const hasImage = Boolean(imagePath);
   const needsKindChoice = Boolean(inspect?.needs_user_choice) && kind === "auto";
   const canConvert = Boolean(imagePath) && !busy && !needsKindChoice;
   const canBuild =
@@ -100,6 +103,21 @@ export function ActionBar(): React.JSX.Element {
         >
           <Shuffle aria-hidden="true" />
           随机出图
+        </Button>
+      </Tooltip>
+
+      <Tooltip label="按 Recolour 引擎的原理一键换色，换色后可直接看 3D 预览">
+        <Button
+          size="sm"
+          variant="outline"
+          data-tour="recolor-image"
+          onClick={() => {
+            void openRecolor();
+          }}
+          disabled={imageLoading || !hasImage}
+        >
+          <Palette aria-hidden="true" />
+          换色
         </Button>
       </Tooltip>
 
@@ -313,5 +331,6 @@ function taskKindLabel(kind: string | null): string {
   if (kind === "build") return "打包";
   if (kind === "adjust") return "图片调整";
   if (kind === "export") return "导出";
+  if (kind === "recolor") return "换色";
   return "";
 }

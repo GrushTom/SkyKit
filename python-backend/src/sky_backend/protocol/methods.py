@@ -14,6 +14,7 @@ from ..errors import TaskCancelled, invalid_argument
 from ..models.settings import ImageKind
 from ..services import (
     RANDOM_IMAGE_SOURCES,
+    RECOLOR_MODES,
     build_pack_from_file,
     category_support,
     convert_to_directory,
@@ -22,6 +23,7 @@ from ..services import (
     fetch_random_image,
     inspect_image,
     plan_pack_from_file,
+    recolor_image,
     stretch_to_file,
 )
 from .spec import (
@@ -69,6 +71,7 @@ _STAGES = {
     "export_faces": "export",
     "adjust_image": "adjust",
     "random_image_fetch": "random",
+    "recolor_image": "recolor",
 }
 
 _PACK_KEYS = frozenset(
@@ -273,9 +276,48 @@ def handle_random_image_fetch(
     return result.to_dict()
 
 
+def handle_recolor_image(
+    params: dict[str, Any], context: TaskContext
+) -> dict[str, Any]:
+    """按 Recolour 引擎的原理给一张图换色，结果落在工作目录的 recolor/ 下。"""
+    reject_unknown(
+        params, frozenset({"source", "output_dir", "color", "mode", "strength"})
+    )
+    source = get_str(params, "source", required=True)
+    output_dir = get_str(params, "output_dir", required=True)
+    color = get_str(params, "color", required=True)
+    mode = get_str(params, "mode", required=False) or "auto"
+    assert source is not None and output_dir is not None and color is not None
+    if mode not in RECOLOR_MODES:
+        raise invalid_argument(
+            f"不支持的换色模式：{mode}", allowed=list(RECOLOR_MODES)
+        )
+
+    raw_strength = params.get("strength", 1.0)
+    if isinstance(raw_strength, bool) or not isinstance(raw_strength, (int, float)):
+        raise invalid_argument("strength 必须是 0 到 1 之间的数字")
+    strength = float(raw_strength)
+    if not 0.0 <= strength <= 1.0:
+        raise invalid_argument("strength 必须在 0 到 1 之间")
+
+    context.check_cancelled()
+    try:
+        result = recolor_image(
+            source,
+            output_dir,
+            color,
+            mode=mode,
+            strength=strength,
+            progress=context.progress,
+        )
+    except (FileNotFoundError, ValueError) as error:
+        raise invalid_argument(str(error)) from error
+    context.check_cancelled()
+    return result.to_dict()
+
+
 #: 方法名 → 处理器（health / 业务方法；cancel_task/shutdown 由 server 处理）。
-HANDLERS: dict[str, Callable[[dict[str, Any], TaskContext], dict[str, Any]]] = {
-    "health": handle_health,
+HANDLERS: dict[str, Callable[[dict[str, Any], TaskContext], dict[str, Any]]] = {    "health": handle_health,
     "inspect_image": handle_inspect_image,
     "convert_image": handle_convert_image,
     "adjust_image": handle_adjust_image,
@@ -283,6 +325,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], TaskContext], dict[str, Any]]] = {
     "build_pack": handle_build_pack,
     "export_faces": handle_export_faces,
     "random_image_fetch": handle_random_image_fetch,
+    "recolor_image": handle_recolor_image,
 }
 
 __all__ = [

@@ -27,10 +27,24 @@ export type FaceSize = (typeof FACE_SIZES)[number];
 export interface McVersionOption {
   version: string;
   packFormat: number;
+  /** 资源包格式次版本（Minecraft 1.21.9+ 起才有，例如 26.3 = 97.1） */
+  packFormatMinor?: number;
 }
 
 /** 镜像 Python `MC_VERSIONS`（1.8.9 使用 mcpatcher 旧布局，pack_format=1）。 */
 export const MC_VERSIONS: readonly McVersionOption[] = [
+  { version: "26.3", packFormat: 97, packFormatMinor: 1 },
+  { version: "26.2", packFormat: 88 },
+  { version: "26.1.2", packFormat: 84 },
+  { version: "26.1.1", packFormat: 84 },
+  { version: "26.1", packFormat: 84 },
+  { version: "1.21.11", packFormat: 75 },
+  { version: "1.21.10", packFormat: 69 },
+  { version: "1.21.9", packFormat: 69 },
+  { version: "1.21.8", packFormat: 64 },
+  { version: "1.21.7", packFormat: 64 },
+  { version: "1.21.6", packFormat: 63 },
+  { version: "1.21.5", packFormat: 55 },
   { version: "1.21.4", packFormat: 46 },
   { version: "1.21.3", packFormat: 42 },
   { version: "1.21.1", packFormat: 34 },
@@ -107,6 +121,10 @@ export interface PackPlanInfo {
   pack_dir: string;
   zip_path: string;
   pack_format: number;
+  /** 资源包格式次版本（1.21.9+ 才有） */
+  pack_format_minor?: number;
+  /** 后端给出的可读格式文本，例如 "15" 或 "97.1" */
+  pack_format_text?: string;
   face_size: number;
   texture_width: number;
   texture_height: number;
@@ -121,6 +139,10 @@ export interface PackBuildInfo {
   pack_dir: string;
   zip_path: string;
   pack_format: number;
+  /** 资源包格式次版本（1.21.9+ 才有） */
+  pack_format_minor?: number;
+  /** 后端给出的可读格式文本，例如 "15" 或 "97.1" */
+  pack_format_text?: string;
   face_size: number;
   layout: string;
   layout_label: string;
@@ -216,6 +238,15 @@ export function packFormatFor(version: string): number {
   return (
     MC_VERSIONS.find((item) => item.version === version)?.packFormat ?? 15
   );
+}
+
+/** 按版本取可读格式文本（``15`` / ``97.1``），镜像 Python `pack_format_label`。 */
+export function packFormatLabelFor(version: string): string {
+  const option = MC_VERSIONS.find((item) => item.version === version);
+  if (!option) return "15";
+  return option.packFormatMinor
+    ? `${String(option.packFormat)}.${String(option.packFormatMinor)}`
+    : String(option.packFormat);
 }
 
 export function isSupportedImagePath(path: string): boolean {

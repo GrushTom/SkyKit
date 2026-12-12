@@ -28,6 +28,7 @@ import {
   IMAGE_KINDS,
   isSupportedImagePath,
   packFormatFor,
+  packFormatLabelFor,
   RANDOM_CATEGORIES,
   RANDOM_SOURCES,
   RECOLOR_PRESETS,
@@ -970,4 +971,4 @@ export const useWorkspaceStore = create<WorkspaceState>()(
   ),
 );
 
-export { packFormatFor };
+export { packFormatFor, packFormatLabelFor };

@@ -41,6 +41,7 @@ from ..models.settings import (
     MODERN_SKY_LAYOUT,
     PackLayout,
     PackSettings,
+    pack_format_label,
     pack_layout_for,
 )
 from ..utils.image_utils import ImageError, ensure_rgb, human_size, save_png
@@ -60,6 +61,9 @@ SKY_PROPERTIES_NAME = MODERN_SKY_LAYOUT.properties_name
 #: pack.mcmeta 文件名
 PACK_MCMETA_NAME = "pack.mcmeta"
 
+#: 资源包格式 >= 65（Minecraft 1.21.9+）改用 min_format / max_format
+MODERN_PACK_FORMAT_SCHEME_MIN = 65
+
 
 @dataclass(frozen=True)
 class PackPlan:
@@ -76,6 +80,12 @@ class PackPlan:
     layout: PackLayout = MODERN_SKY_LAYOUT
     #: 勾选「打包为 ZIP」时只保留 ZIP，生成过程中的临时目录会被清理
     zip_only: bool = False
+    #: 资源包格式次版本（1.21.9+ 才有，例如 26.3 = 97.1）
+    pack_format_minor: int = 0
+
+    @property
+    def pack_format_text(self) -> str:
+        return pack_format_label(self.pack_format, self.pack_format_minor)
 
     @property
     def estimated_zip_text(self) -> str:
@@ -104,6 +114,12 @@ class BuildResult:
     layout_label: str = ""
     #: True 表示只输出了 ZIP（源文件与中间目录已删除）
     zip_only: bool = False
+    #: 资源包格式次版本（1.21.9+ 才有）
+    pack_format_minor: int = 0
+
+    @property
+    def pack_format_text(self) -> str:
+        return pack_format_label(self.pack_format, self.pack_format_minor)
 
     @property
     def file_count(self) -> int:
@@ -119,7 +135,7 @@ class BuildResult:
             lines.append(f"ZIP 文件：{self.zip_path}（{self.zip_size_text}）")
             if self.zip_only:
                 lines.append("输出方式：只保留 ZIP（未在磁盘上保留源文件）")
-        lines.append(f"pack_format：{self.pack_format}，单面 {self.face_size}px")
+        lines.append(f"pack_format：{self.pack_format_text}，单面 {self.face_size}px")
         if self.layout_label:
             lines.append(f"目录布局：{self.layout_label}")
         lines.extend(f"提示：{warning}" for warning in self.warnings)
@@ -131,13 +147,17 @@ def _now_text() -> str:
 
 
 def build_pack_mcmeta(settings: PackSettings) -> dict:
-    """生成 pack.mcmeta 内容。"""
-    return {
-        "pack": {
-            "pack_format": int(settings.pack_format),
-            "description": settings.pack_description or settings.pack_name,
-        }
-    }
+    """生成 pack.mcmeta 内容。
+
+    Minecraft 1.21.9（资源包格式 65）起改用 ``min_format`` / ``max_format``，
+    且 ``pack_format`` 只在"同时支持旧版本"时才需要；本项目每个包只面向单一目标
+    版本，因此新格式下只写 ``min_format`` / ``max_format``，旧版本仍写 ``pack_format``。
+    """
+    description = settings.pack_description or settings.pack_name
+    if int(settings.pack_format) >= MODERN_PACK_FORMAT_SCHEME_MIN:
+        full = [int(settings.pack_format), int(settings.pack_format_minor)]
+        return {"pack": {"min_format": full, "max_format": list(full), "description": description}}
+    return {"pack": {"pack_format": int(settings.pack_format), "description": description}}
 
 
 def _readme_text(settings: PackSettings, layout: PackLayout | None = None) -> str:
@@ -153,7 +173,7 @@ def _readme_text(settings: PackSettings, layout: PackLayout | None = None) -> st
             f"{settings.pack_name}",
             "",
             "这是一个 Minecraft Java 版 OptiFine 自定义天空资源包。",
-            f"目标版本：{settings.mc_version}（pack_format {settings.pack_format}）",
+            f"目标版本：{settings.mc_version}（pack_format {settings.pack_format_text}）",
             f"单面分辨率：{settings.face_size}×{settings.face_size}",
             f"天空布局：{layout.label_zh}",
             f"生成时间：{_now_text()}",
@@ -209,6 +229,7 @@ def plan_pack(faces: dict[str, Image.Image], settings: PackSettings) -> PackPlan
         entries=tuple(entries),
         layout=layout,
         zip_only=bool(settings.export_zip),
+        pack_format_minor=int(settings.pack_format_minor),
     )
 
 
@@ -316,6 +337,7 @@ def build_pack(
         warnings=warnings,
         layout_label=layout.label_zh,
         zip_only=zip_only,
+        pack_format_minor=int(settings.pack_format_minor),
     )
 
 
@@ -401,14 +423,23 @@ def validate_pack_structure(pack_dir: str | Path, settings: PackSettings | None 
         try:
             meta = json.loads(mcmeta_path.read_text(encoding="utf-8"))
             pack = meta.get("pack", {})
-            if not isinstance(pack.get("pack_format"), int):
-                problems.append("pack.mcmeta 缺少整数 pack_format")
+            has_legacy = isinstance(pack.get("pack_format"), int)
+            has_modern = pack.get("min_format") is not None and pack.get("max_format") is not None
+            if not has_legacy and not has_modern:
+                problems.append("pack.mcmeta 缺少 pack_format 或 min_format/max_format")
             if not str(pack.get("description", "")).strip():
                 problems.append("pack.mcmeta 缺少 description")
-            if settings is not None and pack.get("pack_format") != settings.pack_format:
-                problems.append(
-                    f"pack.mcmeta 的 pack_format={pack.get('pack_format')} 与设置 {settings.pack_format} 不一致"
-                )
+            if settings is not None:
+                if int(settings.pack_format) >= MODERN_PACK_FORMAT_SCHEME_MIN:
+                    expected = [int(settings.pack_format), int(settings.pack_format_minor)]
+                    if pack.get("min_format") != expected:
+                        problems.append(
+                            f"pack.mcmeta 的 min_format={pack.get('min_format')} 与设置 {expected} 不一致"
+                        )
+                elif pack.get("pack_format") != settings.pack_format:
+                    problems.append(
+                        f"pack.mcmeta 的 pack_format={pack.get('pack_format')} 与设置 {settings.pack_format} 不一致"
+                    )
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"pack.mcmeta 无法解析：{exc}")
 

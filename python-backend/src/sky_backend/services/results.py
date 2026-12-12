@@ -109,12 +109,20 @@ class PackPlanResult:
     layout_label: str
     zip_only: bool
     entries: tuple[str, ...] = ()
+    #: 资源包格式次版本（1.21.9+ 才有，例如 26.3 = 97.1）
+    pack_format_minor: int = 0
+
+    @property
+    def pack_format_text(self) -> str:
+        return f"{self.pack_format}.{self.pack_format_minor}" if self.pack_format_minor else str(self.pack_format)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "pack_dir": self.pack_dir,
             "zip_path": self.zip_path,
             "pack_format": self.pack_format,
+            "pack_format_minor": self.pack_format_minor,
+            "pack_format_text": self.pack_format_text,
             "face_size": self.face_size,
             "texture_width": self.texture_width,
             "texture_height": self.texture_height,
@@ -140,12 +148,20 @@ class PackResult:
     zip_size: int = 0
     warnings: tuple[str, ...] = ()
     zip_only: bool = False
+    #: 资源包格式次版本（1.21.9+ 才有）
+    pack_format_minor: int = 0
+
+    @property
+    def pack_format_text(self) -> str:
+        return f"{self.pack_format}.{self.pack_format_minor}" if self.pack_format_minor else str(self.pack_format)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "pack_dir": self.pack_dir,
             "zip_path": self.zip_path,
             "pack_format": self.pack_format,
+            "pack_format_minor": self.pack_format_minor,
+            "pack_format_text": self.pack_format_text,
             "face_size": self.face_size,
             "layout": self.layout,
             "layout_label": self.layout_label,

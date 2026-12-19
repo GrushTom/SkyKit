@@ -422,6 +422,9 @@ export interface RecolorInfo {
 /* 图层（Layer）                                                               */
 /* -------------------------------------------------------------------------- */
 
+/** 图层编辑底图空间：2:1 等距柱状全景，或生成后的 3:2 六面图整图。 */
+export type LayerSpaceValue = "panorama" | "sheet";
+
 /** 图层混合模式：镜像 Python `core.layers.BLEND_MODES`。 */
 export type LayerBlendValue = "normal" | "multiply" | "screen" | "overlay";
 

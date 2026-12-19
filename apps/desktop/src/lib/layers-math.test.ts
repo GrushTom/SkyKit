@@ -86,6 +86,39 @@ describe("layers-math", () => {
     expect(wrapped.lon).toBeCloseTo(280);
   });
 
+  it("layerUvRect supports 3:2 six-face sheet mapping without wrapping", () => {
+    const rect = layerUvRect({
+      lon: 180,
+      lat: 0,
+      widthDeg: 90,
+      aspect: 2,
+      canvasAspect: 1.5,
+      wrap: false,
+    });
+    expect(rect.u).toBeCloseTo(0.5);
+    expect(rect.v).toBeCloseTo(0.5);
+    expect(rect.w).toBeCloseTo(0.25);
+    // 高度占比 = 宽度占比 × 1.5 / 2 = 0.1875
+    expect(rect.h).toBeCloseTo(0.1875);
+
+    const clamped = layerUvRect({
+      lon: 400,
+      lat: 0,
+      widthDeg: 90,
+      aspect: 2,
+      canvasAspect: 1.5,
+      wrap: false,
+    });
+    expect(clamped.u).toBeCloseTo(1);
+  });
+
+  it("moveLayerByPixels clamps longitude on sheet bases", () => {
+    const moved = moveLayerByPixels({ lon: 350, lat: 0 }, 100, 0, 600, 400, false);
+    expect(moved.lon).toBe(360);
+    const back = moveLayerByPixels({ lon: 10, lat: 0 }, -100, 0, 600, 400, false);
+    expect(back.lon).toBe(0);
+  });
+
   it("moveLayerByPixels clamps latitude and ignores zero-size canvas", () => {
     const moved = moveLayerByPixels({ lon: 0, lat: 0 }, 0, 10000, 400, 200);
     expect(moved.lat).toBe(-90);

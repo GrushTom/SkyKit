@@ -14,7 +14,7 @@ Status: implemented
 1. 不做 3D 球面拖拽实时预览，先做**平面等距柱状画布**自由修改；**点「确定」之后**才真正
    合成并重新生成天空；支持回溯到修改前的版本，提供类似 Photoshop / paint.net 的**历史记录框**，
    可按修改步骤回溯。
-2. 本版本**只支持 2:1 全景图**。
+2. 本版本**只支持 2:1 全景图**（后续 owner 追加：也支持「生成后的六面图整图」3:2，见下文）。
 3. 混合模式只要 **正常 / 正片叠底 / 滤色 / 叠加** 四种。
 4. 边缘参数允许取舍。
 5. 存在图层时重新导入或清空图片需要**弹确认**，由用户决定后才继续。
@@ -33,10 +33,12 @@ Status: implemented
   - `compose_equirect_layers(base, layers, progress=None)`：底图必须 2:1；每层按原图比例
     resize 到 `widthDeg/360 × W` → 旋转（expand）→ 以 `(lon%360, 90-lat)` 为中心在 overlay
     上贴 `-W / 0 / +W` 三份副本实现接缝环绕 → 用 alpha×opacity 做浮点合成。
+  - `compose_sheet_layers(base, layers, progress=None)`：3:2 六面图整图（3 列 × 2 行），
+    `lon` 线性映射、不环绕、越界裁剪；与全景共用内部 `_compose_layers(aspect, wrap)` 实现。
 - `services/layers.py`：严格参数校验（未知键拒绝、范围检查、图层文件存在）、`_token()` 用
   底图/图层文件 mtime+size+规范化参数生成确定性短哈希、输出
-  `<output_dir>/layers/composed-<token>.png` 并保留最近 `KEEP_FILES = 16` 个、底图必须是
-  `ImageKind.EQUIRECTANGULAR`。
+  `<output_dir>/layers/composed-<token>.png` 并保留最近 `KEEP_FILES = 16` 个；底图按
+  `ImageKind.EQUIRECTANGULAR`（2:1）或比例 1.5±0.075（3:2 整图）分发到对应算法。
 - 新协议方法 `layers_compose`（异步，`stage = "layers"`）：
   `{base, output_dir, layers[]}` → `ComposeLayersResult {path, base, width, height, layer_count, bytes}`。
   错误码复用 `INVALID_ARGUMENT`（不使用新错误码，避免协议面扩散）。
@@ -107,12 +109,34 @@ Status: implemented
 
 - 画布预览是 DOM 叠层，**不是**真实球面投影：在高纬度区域，平面拉伸与最终 3D 效果存在差异，
   需要在文档中明确。
-- 第一版只支持 2:1 全景图；3:2 立方体贴图与普通图不可使用图层。
+- 整图（3:2）编辑需要先有「转换预览」结果；整图空间不环绕，跨边缘的图层会被裁剪。
+  未生成六面图前整图入口禁用并提示先转换。
+- 整图快照（`<工作目录>/layers/sheet-base.png`）由 `adjust_image(stretch)` 从 `convert.sky_path`
+  生成；整图「确定」后以 `plain` 3×2 重新 `convert_image` 并保留整图会话与底图快照。
 - 图层编辑会话不持久化：关闭应用或重新导入图片后会丢失；历史记录只保存在内存中。
 - 合成输出是整张 2:1 PNG（每次确定重新编码），大底图与多图层时存在数秒等待；未做 3D 实时
   合成与局部重绘。
 - `decontaminate` 为固定 24 次扩散，无法调节强度；`darken` 固定 8px 带。
 
-验证：`python-backend/tests/test_layers.py` 30 passed、全量 pytest 48 passed；前端
-`vitest`（新增 layers-math 12 + store 图层 8）以及 `tsc --noEmit`、`eslint` 通过；UI 规范同步
-写入 `docs/SKYKIT_UI_SPEC.md.md` §10 与 §11 清单，协议文档同步 `docs/ai/04-python-protocol.md`。
+验证：`python-backend/tests/test_layers.py` 33 passed、全量 pytest 通过；前端 `vitest` 116
+passed（含新增 3:2/整图相关用例）以及 `tsc --noEmit`、`eslint` 通过；UI 规范同步写入
+`docs/SKYKIT_UI_SPEC.md.md` §10 与 §11 清单，协议文档同步 `docs/ai/04-python-protocol.md`。
+
+## 2026-12-20 追加：六面图整图（3:2）编辑
+
+owner 后续要求「允许用户在生成后的六面图整图上导入图片并调整」。实现要点：
+
+- 底图空间状态 `layerSpace: "panorama" | "sheet"`、`sheetBasePath/sheetBaseUrl`。初始随图片类型决定
+  （全景 → panorama，其它 → sheet）。整图底图是生成结果的快照
+  `<工作目录>/layers/sheet-base.png`（`adjust_image` stretch 3072×2048 等生成尺寸），
+  由 `prepareSheetBase()` / `setLayerSpace("sheet")` 触发；手动重新转换（非图层应用）时清空整图
+  会话并重新快照。
+- `LayerEditorCanvas` 顶部提供「全景 2:1 / 六面图整图 3:2」切换（`data-tour="layer-space"`）；
+  整图模式画布 3:2、无环绕（`moveLayerByPixels(..., false)`、`layerUvRect({canvasAspect:1.5,wrap:false})`）、
+  绘制六面分格参考线与面标签、越界裁剪；未生成六面图时禁用整图入口并提示先「转换预览」。
+- `applyLayers()` 在整图模式以 `sheetBasePath` 调用 `layers_compose`，内部导入合成结果传
+  `kindOverride: "plain"` 并以 `convertImage({preserveSheetBase: true})` 重新生成六面/预览，
+  保留整图空间与快照；全景模式行为不变。
+- 前端与文档同步：`types.ts` 增 `LayerSpaceValue`，store 新增 `prepareSheetBase/setLayerSpace`，
+  `layers-math.ts` 支持 `canvasAspect/wrap`；`SKYKIT_UI_SPEC` §10/§11、
+  `04-python-protocol.md`、README 与测试（pytest 33、vitest 116）均已更新。

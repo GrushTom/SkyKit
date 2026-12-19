@@ -1,7 +1,8 @@
-"""图层合成服务：2:1 全景底图 + 带透明通道的图层 → 合成 PNG。
+"""图层合成服务：天空底图 + 带透明通道的图层 → 合成 PNG。
 
-语义复用 ``core.layers.compose_equirect_layers``；服务层负责参数校验、
-输入文件检查、确定性输出命名与旧结果清理。
+支持 2:1 全景底图与 3:2 六面图整图（3 列 × 2 行）底图；语义分别复用
+``core.layers.compose_equirect_layers`` 与 ``compose_sheet_layers``。
+服务层负责参数校验、输入文件检查、确定性输出命名与旧结果清理。
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from ..core.layers import (
     LayerEdge,
     LayerSpec,
     compose_equirect_layers,
+    compose_sheet_layers,
 )
 from ..errors import BackendError, TaskCancelled, invalid_argument, translate_image_error
 from ..models.settings import ImageKind
@@ -175,10 +177,11 @@ def _file_stamp(path: Path) -> dict[str, Any]:
     return {"path": str(path.resolve()), "mtime_ns": stat.st_mtime_ns, "size": stat.st_size}
 
 
-def _token(base: Path, specs: Sequence[LayerSpec]) -> str:
+def _token(base: Path, specs: Sequence[LayerSpec], space: str) -> str:
     """按底图与所有图层的内容标识计算确定性短哈希。"""
     payload = {
         "base": _file_stamp(base),
+        "space": space,
         "layers": [
             {
                 "file": _file_stamp(Path(spec.path)),
@@ -186,7 +189,7 @@ def _token(base: Path, specs: Sequence[LayerSpec]) -> str:
                 "visible": spec.visible,
                 "opacity": round(spec.opacity, 4),
                 "blend": spec.blend,
-                "lon": round(spec.lon % 360.0, 3),
+                "lon": round(spec.lon if space == "sheet" else spec.lon % 360.0, 3),
                 "lat": round(spec.lat, 3),
                 "width_deg": round(spec.width_deg, 3),
                 "rotation": round(spec.rotation % 360.0, 3),
@@ -225,8 +228,10 @@ def compose_layers(
     *,
     progress: Callable[[int, str], None] | None = None,
 ) -> ComposeLayersResult:
-    """把 ``layers`` 合成到 ``base_path``（必须是 2:1 全景图）并写出 PNG。
+    """把 ``layers`` 合成到 ``base_path`` 并写出 PNG。
 
+    ``base_path`` 必须是 2:1 全景图或 3:2 六面图整图（3 列 × 2 行）；前者按经度
+    环绕合成，后者按整图线性映射、越界裁剪。
     输出位于 ``<output_dir>/layers/composed-<12位哈希>.png``，输入相同则复用同一文件。
     """
     if not str(output_dir).strip():
@@ -243,18 +248,24 @@ def compose_layers(
         raise
     except Exception as exc:  # noqa: BLE001
         raise translate_image_error(exc) from exc
-    if detection.kind != ImageKind.EQUIRECTANGULAR:
-        raise invalid_argument("图层合成仅支持 360° 全景图（2:1）")
+    ratio = loaded.width / max(1, loaded.height)
+    if detection.kind == ImageKind.EQUIRECTANGULAR:
+        space = "equirect"
+    elif abs(ratio - 1.5) <= 0.075:
+        space = "sheet"
+    else:
+        raise invalid_argument("图层合成仅支持 360° 全景图（2:1）或六面图整图（3:2）")
 
     out_dir = Path(output_dir) / "layers"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"composed-{_token(base_file, specs)}.png"
+    out_path = out_dir / f"composed-{_token(base_file, specs, space)}.png"
 
     if not out_path.is_file():
         if progress:
             progress(10, "正在读取底图")
         try:
-            composed = compose_equirect_layers(
+            compose = compose_equirect_layers if space == "equirect" else compose_sheet_layers
+            composed = compose(
                 loaded.image,
                 specs,
                 progress=(

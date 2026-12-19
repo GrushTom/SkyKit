@@ -64,10 +64,10 @@ export function PreviewPanel(): React.JSX.Element {
   );
 
   const canUse3d = Boolean(convert && Object.keys(faceUrls).length > 0);
-  const canUseLayers =
-    Boolean(imagePath) &&
-    (kind === "equirectangular" || inspect?.kind === "equirectangular");
-  /** 没有转换结果时 3D 视图没有意义，自动退回 2D 源图；非 2:1 全景不能进入图层编辑。 */
+  const panorama = kind === "equirectangular" || inspect?.kind === "equirectangular";
+  const canUseSheet = Boolean(convert?.sky_path);
+  const canUseLayers = Boolean(imagePath) && (panorama || canUseSheet);
+  /** 没有转换结果时 3D 视图没有意义，自动退回 2D 源图；2:1 全景或已生成六面图时可进入图层编辑。 */
   const effectiveView: ViewMode =
     viewMode === "layers" && canUseLayers ? "layers" : canUse3d && viewMode === "3d" ? "3d" : "2d";
 
@@ -109,7 +109,13 @@ export function PreviewPanel(): React.JSX.Element {
               disabled={!canUseLayers}
               className="h-6 px-2 text-[11px]"
               data-tour="layer-view"
-              title={canUseLayers ? "图层编辑器（2:1 全景）" : "仅 360° 全景图（2:1）可用"}
+              title={
+                canUseLayers
+                  ? panorama
+                    ? "图层编辑器（2:1 全景 / 六面图整图 3:2）"
+                    : "图层编辑器（六面图整图 3:2）"
+                  : "导入 360° 全景图（2:1），或生成六面图后即可编辑图层"
+              }
               onClick={() => {
                 setViewMode("layers");
               }}

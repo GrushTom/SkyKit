@@ -104,6 +104,8 @@ export function LayersCardContent(): React.JSX.Element {
   const imagePath = useWorkspaceStore((state) => state.imagePath);
   const kind = useWorkspaceStore((state) => state.kind);
   const inspect = useWorkspaceStore((state) => state.inspect);
+  const layerSpace = useWorkspaceStore((state) => state.layerSpace);
+  const convert = useWorkspaceStore((state) => state.convert);
   const layers = useWorkspaceStore((state) => state.layers);
   const selectedLayerId = useWorkspaceStore((state) => state.selectedLayerId);
   const layerBusy = useWorkspaceStore((state) => state.layerBusy);
@@ -123,6 +125,9 @@ export function LayersCardContent(): React.JSX.Element {
   const panorama =
     Boolean(imagePath) &&
     (kind === "equirectangular" || inspect?.kind === "equirectangular");
+  const sheet = layerSpace === "sheet";
+  const sheetReady = Boolean(convert?.sky_path);
+  const usable = Boolean(imagePath) && (sheet ? sheetReady : panorama);
   const selected = layers.find((layer) => layer.id === selectedLayerId) ?? null;
   const topDown = [...layers].reverse();
 
@@ -130,10 +135,12 @@ export function LayersCardContent(): React.JSX.Element {
     commitLayerChange(`${label}：${layer.name}`);
   };
 
-  if (!panorama) {
+  if (!usable) {
     return (
       <p className="rounded-md border border-dashed border-border bg-input/60 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
-        图层编辑仅支持 360° 全景图（2:1）。请先导入全景图，并将「图片设置」中的图片类型设为自动检测或 360° 全景图。
+        {sheet
+          ? "六面图整图尚未生成。请先点击工具栏「转换预览」生成六面图，再在整图上添加和调整图层；也可切换到 2:1 全景图编辑。"
+          : "图层编辑仅支持 360° 全景图（2:1）或生成后的六面图整图（3:2）。请先导入全景图，并将「图片设置」中的图片类型设为自动检测或 360° 全景图。"}
       </p>
     );
   }
@@ -142,7 +149,7 @@ export function LayersCardContent(): React.JSX.Element {
     <>
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-muted-foreground">
-          图层 {layers.length}/{MAX_LAYERS}
+          {sheet ? "六面图整图（3:2）" : "全景图（2:1）"} · 图层 {layers.length}/{MAX_LAYERS}
         </span>
         <Button
           size="sm"
@@ -162,7 +169,7 @@ export function LayersCardContent(): React.JSX.Element {
       <div className="space-y-1.5">
         {topDown.length === 0 ? (
           <p className="rounded-md border border-dashed border-border bg-input/60 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
-            还没有图层。添加带透明通道的 PNG（人物剪影、月亮、浮空岛等）后，在预览区「图层」视图里拖动、缩放和旋转它们。
+            还没有图层。添加带透明通道的 PNG（人物剪影、月亮、浮空岛等）后，在预览区「图层」视图里拖动、缩放和旋转它们；支持 2:1 全景图与生成后的六面图整图（3:2）。
           </p>
         ) : null}
 

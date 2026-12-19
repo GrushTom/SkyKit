@@ -44,6 +44,7 @@ import {
   type InspectInfo,
   type LayerEdgeSettings,
   type LayerHistoryEntry,
+  type LayerSpaceValue,
   type LayerSpec,
   type LayoutState,
   type PanelVisibility,
@@ -228,9 +229,14 @@ interface WorkspaceState {
   layers: LayerSpec[];
   /** 最近一次「确定」时的图层快照，用于判断是否存在未应用修改。 */
   appliedLayers: LayerSpec[];
-  /** 图层合成用的干净底图（未叠加任何图层的图片路径 / URL）。 */
+  /** 图层合成用的干净底图（未叠加任何图层的图片路径 / URL），对应 2:1 全景。 */
   layerBasePath: string | null;
   layerBaseUrl: string | null;
+  /** 当前图层编辑画布：全景 2:1 或生成后的六面图整图 3×2。 */
+  layerSpace: LayerSpaceValue;
+  /** 六面图整图编辑用的干净底图快照（生成后 sky 贴图的未叠加快照）。 */
+  sheetBasePath: string | null;
+  sheetBaseUrl: string | null;
   selectedLayerId: string | null;
   layerHistory: LayerHistoryEntry[];
   historyIndex: number;
@@ -242,7 +248,7 @@ interface WorkspaceState {
   importFromDialog: () => Promise<void>;
   importPath: (
     path: string,
-    options?: { adjusted?: boolean; keepLayers?: boolean },
+    options?: { adjusted?: boolean; keepLayers?: boolean; kindOverride?: ImageKindValue },
   ) => Promise<void>;
   /** 外部导入入口：存在图层时先挂起并弹确认框。 */
   requestImport: (path: string, options?: { adjusted?: boolean }) => void;
@@ -263,6 +269,10 @@ interface WorkspaceState {
   undoHistory: () => void;
   redoHistory: () => void;
   applyLayers: () => Promise<void>;
+  /** 为六面图整图编辑准备干净底图快照（生成后的 sky 贴图，同尺寸存为 PNG）。 */
+  prepareSheetBase: (force?: boolean) => Promise<void>;
+  /** 切换图层编辑底图：全景 2:1 或六面图整图 3×2。 */
+  setLayerSpace: (space: LayerSpaceValue) => Promise<void>;
   discardDraft: () => void;
   clearLayerError: () => void;
   openRandomImage: () => Promise<void>;
@@ -280,7 +290,7 @@ interface WorkspaceState {
   previewRecolor: () => Promise<void>;
   resetRecolor: () => Promise<void>;
   clearImage: (force?: boolean) => void;
-  convertImage: () => Promise<void>;
+  convertImage: (options?: { preserveSheetBase?: boolean }) => Promise<void>;
   planPack: () => Promise<void>;
   buildPack: () => Promise<void>;
   cancelTask: () => Promise<void>;
@@ -429,6 +439,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       appliedLayers: [],
       layerBasePath: null,
       layerBaseUrl: null,
+      layerSpace: "panorama",
+      sheetBasePath: null,
+      sheetBaseUrl: null,
       selectedLayerId: null,
       layerHistory: [],
       historyIndex: -1,
@@ -463,7 +476,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
       },
 
-      importPath: async (path: string, options?: { adjusted?: boolean; keepLayers?: boolean }) => {
+      importPath: async (
+        path: string,
+        options?: { adjusted?: boolean; keepLayers?: boolean; kindOverride?: ImageKindValue },
+      ) => {
         if (!isSupportedImagePath(path)) {
           set({
             task: taskError(null, `不支持的图片格式：${path}（支持 PNG / JPG / JPEG / WebP）`),
@@ -475,8 +491,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           await allowAssetPath(path);
           const inspect = await requestResult<InspectInfo>("inspect_image", { path });
           const imageUrl = await toAssetUrl(path);
-          const kind = detectedKind(inspect) ?? "auto";
+          const kind = options?.kindOverride ?? detectedKind(inspect) ?? "auto";
           const keepLayers = options?.keepLayers === true;
+          const panorama =
+            kind === "equirectangular" || inspect.kind === "equirectangular";
           set((current) => ({
             imagePath: path,
             imageUrl,
@@ -507,6 +525,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   pendingImport: null,
                   layerBasePath: path,
                   layerBaseUrl: imageUrl,
+                  sheetBasePath: null,
+                  sheetBaseUrl: null,
+                  layerSpace: panorama ? "panorama" : "sheet",
                 }),
             lastAction: `已导入 ${String(inspect.width)}×${String(inspect.height)}（${inspect.kind_label}）`,
           }));
@@ -826,6 +847,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           appliedLayers: [],
           layerBasePath: null,
           layerBaseUrl: null,
+          layerSpace: "panorama",
+          sheetBasePath: null,
+          sheetBaseUrl: null,
           selectedLayerId: null,
           layerHistory: [],
           historyIndex: -1,
@@ -835,7 +859,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         });
       },
 
-      convertImage: async () => {
+      convertImage: async (options?: { preserveSheetBase?: boolean }) => {
         const state = get();
         if (!state.imagePath) {
           set({ task: taskError("convert", "请先导入图片") });
@@ -888,17 +912,40 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             await allowAssetPath(path);
             faceUrls[face] = await toAssetUrl(path);
           }
-          set({
-            convert,
-            skyUrl,
-            faceUrls,
-            task: taskSuccess(
-              "convert",
-              `转换完成：${String(convert.texture_width)}×${String(convert.texture_height)}，接缝 ${convert.seam_score.toFixed(1)}/100`,
-            ),
-            lastAction: "转换完成，右侧可预览六面与接缝",
+          const preserveSheet = options?.preserveSheetBase === true;
+          set((current) => {
+            const base = {
+              convert,
+              skyUrl,
+              faceUrls,
+              task: taskSuccess(
+                "convert",
+                `转换完成：${String(convert.texture_width)}×${String(convert.texture_height)}，接缝 ${convert.seam_score.toFixed(1)}/100`,
+              ),
+              lastAction: "转换完成，右侧可预览六面与接缝",
+            };
+            if (preserveSheet) return base;
+            if (current.layerSpace === "sheet") {
+              // 六面图整图会话基于旧的生成结果；手动重新转换后从当前画面重新开始，
+              // 清空图层与历史，避免把已烘焙进画面的图层重复叠加。
+              return {
+                ...base,
+                sheetBasePath: null,
+                sheetBaseUrl: null,
+                layers: [],
+                appliedLayers: [],
+                selectedLayerId: null,
+                layerHistory: [],
+                historyIndex: -1,
+                layerError: null,
+              };
+            }
+            return { ...base, sheetBasePath: null, sheetBaseUrl: null };
           });
           void get().planPack();
+          if (!preserveSheet && get().layerSpace === "sheet") {
+            await get().prepareSheetBase(true);
+          }
         } catch (error) {
           set({ task: taskError("convert", `转换失败：${errorMessage(error)}`) });
         }
@@ -1173,16 +1220,26 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       addLayerPath: async (path: string) => {
         const state = get();
         if (!state.imagePath) {
-          set({ layerError: "请先导入一张 2:1 的 360° 全景图" });
+          set({ layerError: "请先导入一张 2:1 的 360° 全景图，或先转换生成六面图" });
           return;
         }
+        const sheet = state.layerSpace === "sheet";
         const panorama =
           state.kind === "equirectangular" || state.inspect?.kind === "equirectangular";
-        if (!panorama) {
+        if (sheet) {
+          if (!state.convert?.sky_path) {
+            set({ layerError: "六面图整图尚未生成，请先点击「转换预览」" });
+            return;
+          }
+          if (!state.sheetBasePath) {
+            await get().prepareSheetBase(true);
+            if (!get().sheetBasePath) return;
+          }
+        } else if (!panorama) {
           set({ layerError: "图层仅支持 360° 全景图（2:1），请先切换图片类型" });
           return;
         }
-        if (state.layers.length >= MAX_LAYERS) {
+        if (get().layers.length >= MAX_LAYERS) {
           set({ layerError: `最多只能添加 ${String(MAX_LAYERS)} 个图层` });
           return;
         }
@@ -1347,8 +1404,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           set({ layerError: "请先导入图片" });
           return;
         }
-        if (!state.layerBasePath) {
-          set({ layerError: "图层底图尚未就绪" });
+        const sheet = state.layerSpace === "sheet";
+        const basePath = sheet ? state.sheetBasePath : state.layerBasePath;
+        if (!basePath) {
+          set({
+            layerError: sheet
+              ? "六面图整图底图尚未就绪，请先打开图层视图或稍后重试"
+              : "图层底图尚未就绪",
+          });
           return;
         }
         if (!state.workDir) {
@@ -1364,12 +1427,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           task: runningTask("layers", taskId, "正在合成图层并生成天空…"),
         });
         try {
-          let resultPath = state.layerBasePath;
+          let resultPath = basePath;
           if (state.layers.length > 0) {
             const composed = await requestResult<ComposeLayersInfo>(
               "layers_compose",
               {
-                base: state.layerBasePath,
+                base: basePath,
                 output_dir: state.workDir,
                 layers: state.layers.map(toLayerPayload),
               },
@@ -1379,7 +1442,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             resultPath = composed.path;
           }
 
-          await get().importPath(resultPath, { adjusted: true, keepLayers: true });
+          await get().importPath(resultPath, {
+            adjusted: true,
+            keepLayers: true,
+            ...(sheet ? { kindOverride: "plain" as ImageKindValue } : {}),
+          });
           if (get().imagePath !== resultPath) {
             throw new Error("合成结果导入失败");
           }
@@ -1395,7 +1462,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               lastAction: "图层已应用，正在生成天空预览…",
             };
           });
-          await get().convertImage();
+          await get().convertImage({ preserveSheetBase: sheet });
         } catch (error) {
           set({
             layerBusy: false,
@@ -1403,6 +1470,72 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             task: taskError("layers", `图层合成失败：${errorMessage(error)}`),
           });
         }
+      },
+
+      prepareSheetBase: async (force?: boolean) => {
+        const state = get();
+        if (state.layerBusy) return;
+        if (!force && state.sheetBasePath && state.sheetBaseUrl) return;
+        const convert = state.convert;
+        if (!convert?.sky_path) {
+          set({ layerError: "尚未生成六面图，请先点击「转换预览」" });
+          return;
+        }
+        if (!state.workDir) {
+          set({ layerError: "工作目录尚未就绪，请稍后重试" });
+          return;
+        }
+        const taskId = createTaskId("layers");
+        set({ layerBusy: true, layerError: null });
+        try {
+          const result = await requestResult<AdjustInfo>(
+            "adjust_image",
+            {
+              path: convert.sky_path,
+              output: `${state.workDir}\\layers\\sheet-base.png`,
+              mode: "stretch",
+              target_width: convert.texture_width,
+              target_height: convert.texture_height,
+            },
+            { taskId },
+          );
+          await allowAssetPath(result.output);
+          const url = await toAssetUrl(result.output);
+          set({ sheetBasePath: result.output, sheetBaseUrl: url, layerBusy: false });
+        } catch (error) {
+          set({
+            layerBusy: false,
+            layerError: `准备六面图整图失败：${errorMessage(error)}`,
+          });
+        }
+      },
+
+      setLayerSpace: async (space) => {
+        const state = get();
+        if (space === "panorama") {
+          if (isLayerDirty(state)) {
+            set({
+              layerError: "存在未应用的图层修改，请先点击「确定」或「放弃修改」后再切换底图",
+            });
+            return;
+          }
+          if (state.layerSpace === "panorama") return;
+          set({ layerSpace: "panorama", layerError: null });
+          return;
+        }
+        if (state.layerSpace === "sheet" && state.sheetBasePath && state.sheetBaseUrl) return;
+        if (!state.convert?.sky_path) {
+          set({ layerError: "六面图整图尚未生成，请先点击「转换预览」" });
+          return;
+        }
+        if (isLayerDirty(state)) {
+          set({
+            layerError: "存在未应用的图层修改，请先点击「确定」或「放弃修改」后再切换底图",
+          });
+          return;
+        }
+        set({ layerSpace: "sheet", layerError: null });
+        await get().prepareSheetBase(true);
       },
 
       discardDraft: () => {

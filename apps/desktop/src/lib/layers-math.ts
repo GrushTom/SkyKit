@@ -1,10 +1,11 @@
 /**
- * 图层平面画布（2:1 等距柱状全景）几何工具。
+ * 图层平面画布几何工具：支持 2:1 等距柱状全景与 3:2 六面图整图（3 列 × 2 行）。
  *
  * 坐标约定与 Python `core/layers.py` 完全一致：
- * - `lon` 经度 0–360°（0 在画布最左，180 为正中，环绕可跨接缝）；
+ * - `lon` 经度 0–360°（0 在画布最左，180 为正中；全景模式环绕可跨接缝，
+ *   六面整图模式不环绕、夹紧在 0–360°）；
  * - `lat` 纬度 −90–90°（90 为画布顶部天顶，−90 为底部天底）；
- * - `widthDeg` 图层角宽度，高度按原图宽高比自动推出（画布 2:1）；
+ * - `widthDeg` 图层角宽度，高度按原图宽高比自动推出（画布宽高比默认 2）；
  * - `rotation` 屏幕顺时针角度。
  */
 
@@ -25,6 +26,10 @@ export interface LayerGeometryInput {
   widthDeg: number;
   /** 原图宽高比（宽 / 高），须 > 0。 */
   aspect: number;
+  /** 画布宽高比（默认 2：全景 2:1；六面图整图传 1.5）。 */
+  canvasAspect?: number;
+  /** 横向是否环绕（默认 true；六面图整图传 false）。 */
+  wrap?: boolean;
 }
 
 export function clamp(value: number, minimum: number, maximum: number): number {
@@ -51,10 +56,15 @@ export function normalizeRotation(rotation: number): number {
 export function layerUvRect(layer: LayerGeometryInput): LayerUvRect {
   const widthFraction = clamp(layer.widthDeg, 1, 360) / 360;
   const aspect = layer.aspect > 0 && Number.isFinite(layer.aspect) ? layer.aspect : 1;
-  // 画布宽高比固定 2:1（360° × 180°），高度占比 = 宽度占比 × 2 / 宽高比。
-  const heightFraction = (widthFraction * 2) / aspect;
+  const canvasAspect =
+    layer.canvasAspect !== undefined && layer.canvasAspect > 0 && Number.isFinite(layer.canvasAspect)
+      ? layer.canvasAspect
+      : 2;
+  // 高度占比 = 宽度占比 × 画布宽高比 / 原图宽高比（高度单位是画布高度）。
+  const heightFraction = (widthFraction * canvasAspect) / aspect;
+  const lon = layer.wrap === false ? clamp(layer.lon, 0, 360) : normalizeLon(layer.lon);
   return {
-    u: normalizeLon(layer.lon) / 360,
+    u: lon / 360,
     v: (90 - clamp(layer.lat, -90, 90)) / 180,
     w: widthFraction,
     h: heightFraction,
@@ -87,16 +97,20 @@ export function layerBoxPercent(
   };
 }
 
-/** 拖动平移：像素增量 → 经纬度变化。 */
+/** 拖动平移：像素增量 → 经纬度变化。`wrap=false` 时经度夹紧到 0–360°（六面整图）。 */
 export function moveLayerByPixels(
   start: { lon: number; lat: number },
   dxPx: number,
   dyPx: number,
   boxWidth: number,
   boxHeight: number,
+  wrap = true,
 ): { lon: number; lat: number } {
-  if (boxWidth <= 0 || boxHeight <= 0) return { lon: normalizeLon(start.lon), lat: start.lat };
-  const lon = normalizeLon(start.lon + (dxPx / boxWidth) * 360);
+  if (boxWidth <= 0 || boxHeight <= 0) {
+    return { lon: wrap ? normalizeLon(start.lon) : clamp(start.lon, 0, 360), lat: start.lat };
+  }
+  const rawLon = start.lon + (dxPx / boxWidth) * 360;
+  const lon = wrap ? normalizeLon(rawLon) : clamp(rawLon, 0, 360);
   const lat = clamp(start.lat - (dyPx / boxHeight) * 180, -90, 90);
   return { lon, lat };
 }

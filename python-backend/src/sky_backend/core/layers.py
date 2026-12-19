@@ -1,11 +1,17 @@
-"""图层合成：把带 alpha 的元素图层合成到 2:1 等距柱状全景底图上。
+"""图层合成：把带 alpha 的元素图层合成到天空底图上。
+
+支持两种画布底图：
+
+- ``compose_equirect_layers``：2:1 等距柱状全景底图，横向按经度环绕；
+- ``compose_sheet_layers``：3:2 六面图整图（3 列 × 2 行，每格为正方形面），
+  横向不环绕，越界部分裁掉。
 
 设计约束（见 issue #1 与实施计划）：
 
-- 只在合成阶段处理图层，输出仍是一张等距柱状全景图，之后继续沿用
+- 只在合成阶段处理图层，输出仍是一张平面图，之后继续沿用
   ``optifine_converter`` 的既有切面/导出流程，不改导出结构；
-- 坐标统一在等距柱状域：``x`` 为经度（0–360°，环绕），``y`` 为纬度
-  （90° 天顶 → −90° 天底），2:1 底图横纵角分辨率相同（360/W == 180/H）；
+- 坐标统一沿用角度：``x`` 为经度（0–360°），``y`` 为纬度
+  （90° 天顶 → −90° 天底），``width_deg`` 为图层宽度占整图宽度的角度比例；
 - 图层边缘处理顺序固定：去白边 → 内描边 → 内缩/羽化 → 边缘加深；
 - 混合模式仅支持 normal / multiply / screen / overlay。
 """
@@ -230,20 +236,20 @@ def _render_layer(spec: LayerSpec) -> Image.Image:
     return image
 
 
-def compose_equirect_layers(
+def _compose_layers(
     base: Image.Image,
     layers: Sequence[LayerSpec],
     *,
+    aspect: float,
+    wrap: bool,
+    aspect_tolerance: float,
+    label: str,
     progress: ProgressCallback | None = None,
 ) -> Image.Image:
-    """把图层按顺序（先底后顶）合成到 2:1 全景底图上，返回新的 RGB 图片。
-
-    ``progress`` 回调参数为 0–1 的完成度与中文说明。
-    """
     canvas = base.convert("RGB")
     width, height = canvas.size
-    if height <= 0 or abs(width / height - 2.0) > 0.06:
-        raise ValueError("图层合成仅支持 2:1 的 360° 全景图")
+    if height <= 0 or abs(width / height - aspect) > aspect_tolerance:
+        raise ValueError(f"图层合成仅支持 {label}")
     if len(layers) > MAX_LAYERS:
         raise ValueError(f"图层数量不能超过 {MAX_LAYERS} 个")
 
@@ -267,14 +273,17 @@ def compose_equirect_layers(
         if abs(rotation) > 0.01:
             image = image.rotate(-rotation, resample=Image.BICUBIC, expand=True)
 
-        # 图层在等距柱状域中的中心像素坐标
-        center_x = ((float(spec.lon) % 360.0) / 360.0) * width
+        # 图层中心像素坐标：全景模式经度环绕，整图模式按 0–360° 线性映射并裁掉越界
+        if wrap:
+            center_x = ((float(spec.lon) % 360.0) / 360.0) * width
+        else:
+            center_x = (float(np.clip(spec.lon, 0.0, 360.0)) / 360.0) * width
         center_y = ((90.0 - float(np.clip(spec.lat, -90.0, 90.0))) / 180.0) * height
         left = center_x - image.width / 2.0
         top = center_y - image.height / 2.0
 
         overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        for shift in (-width, 0, width):
+        for shift in ((-width, 0, width) if wrap else (0,)):
             overlay.paste(image, (int(round(left + shift)), int(round(top))), image)
         bbox = overlay.getchannel("A").getbbox()
         if bbox is None:
@@ -295,6 +304,49 @@ def compose_equirect_layers(
     return canvas
 
 
+def compose_equirect_layers(
+    base: Image.Image,
+    layers: Sequence[LayerSpec],
+    *,
+    progress: ProgressCallback | None = None,
+) -> Image.Image:
+    """把图层按顺序（先底后顶）合成到 2:1 全景底图上，返回新的 RGB 图片。
+
+    ``progress`` 回调参数为 0–1 的完成度与中文说明。
+    """
+    return _compose_layers(
+        base,
+        layers,
+        aspect=2.0,
+        wrap=True,
+        aspect_tolerance=0.06,
+        label="2:1 的 360° 全景图",
+        progress=progress,
+    )
+
+
+def compose_sheet_layers(
+    base: Image.Image,
+    layers: Sequence[LayerSpec],
+    *,
+    progress: ProgressCallback | None = None,
+) -> Image.Image:
+    """把图层按顺序合成到 3:2 六面图整图（3 列 × 2 行）底图上。
+
+    坐标沿用 ``lon`` / ``lat`` / ``width_deg``：横向 0–360° 线性映射、
+    不环绕（越界部分被裁掉）；纵向 90° 天顶 → −90° 天底映射到整图高度。
+    """
+    return _compose_layers(
+        base,
+        layers,
+        aspect=1.5,
+        wrap=False,
+        aspect_tolerance=0.075,
+        label="3:2 的六面图整图",
+        progress=progress,
+    )
+
+
 __all__ = [
     "BLEND_MODES",
     "BLUR_MAX_PX",
@@ -306,5 +358,6 @@ __all__ = [
     "LayerSpec",
     "apply_edge",
     "compose_equirect_layers",
+    "compose_sheet_layers",
     "parse_color",
 ]

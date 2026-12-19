@@ -16,6 +16,7 @@ from sky_backend.core.layers import (
     LayerSpec,
     apply_edge,
     compose_equirect_layers,
+    compose_sheet_layers,
 )
 from sky_backend.errors import BackendError
 from sky_backend.protocol.methods import HANDLERS, TaskContext
@@ -72,6 +73,41 @@ def test_layer_wraps_across_seam(tmp_path: Path) -> None:
     assert _pixel(out, 1, 16).tolist() == [255, 0, 0]
     assert _pixel(out, 63, 16).tolist() == [255, 0, 0]
     assert _pixel(out, 32, 16).tolist() == [128, 128, 128]
+
+
+def test_sheet_layer_does_not_wrap_across_edges(tmp_path: Path) -> None:
+    """3:2 整图模式：layer 超出左右边界时被裁掉，不会从另一侧环绕回来。"""
+    layer = _layer_png(tmp_path / "red.png", (255, 0, 0, 255))
+    base = Image.new("RGB", (96, 64), (128, 128, 128))
+    out = compose_sheet_layers(
+        base,
+        [
+            LayerSpec(
+                path=str(layer), lon=0.0, lat=0.0, width_deg=90.0,
+                edge=LayerEdge(decontaminate=False),
+            )
+        ],
+    )
+    assert _pixel(out, 1, 32).tolist() == [255, 0, 0]
+    assert _pixel(out, 95, 32).tolist() == [128, 128, 128]
+    assert _pixel(out, 48, 32).tolist() == [128, 128, 128]
+
+
+def test_sheet_layer_centers_on_longitude(tmp_path: Path) -> None:
+    layer = _layer_png(tmp_path / "red.png", (255, 0, 0, 255))
+    base = Image.new("RGB", (96, 64), (128, 128, 128))
+    out = compose_sheet_layers(
+        base,
+        [
+            LayerSpec(
+                path=str(layer), lon=180.0, lat=0.0, width_deg=90.0,
+                edge=LayerEdge(decontaminate=False),
+            )
+        ],
+    )
+    assert _pixel(out, 48, 32).tolist() == [255, 0, 0]
+    assert _pixel(out, 0, 32).tolist() == [128, 128, 128]
+    assert _pixel(out, 95, 32).tolist() == [128, 128, 128]
 
 
 def test_invisible_layer_is_skipped(tmp_path: Path) -> None:
@@ -243,6 +279,19 @@ def test_compose_layers_prunes_old_results(tmp_path: Path) -> None:
         )
     produced = list((tmp_path / "work" / "layers").glob("composed-*.png"))
     assert len(produced) <= LAYERS_KEEP_FILES
+
+
+def test_compose_layers_accepts_sheet_base(tmp_path: Path) -> None:
+    base = tmp_path / "sheet.png"
+    Image.new("RGB", (1536, 1024), (30, 60, 90)).save(base)
+    layer = _layer_png(tmp_path / "moon.png", (255, 255, 255, 255), (32, 32))
+    result = compose_layers(
+        str(base),
+        str(tmp_path / "work"),
+        [{"path": str(layer), "lon": 180.0, "lat": 0.0, "width_deg": 30.0}],
+    )
+    assert result.width == 1536 and result.height == 1024
+    assert Path(result.path).is_file()
 
 
 def test_compose_layers_rejects_non_panorama_base(tmp_path: Path) -> None:

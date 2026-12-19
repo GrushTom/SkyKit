@@ -227,6 +227,28 @@ class RandomImageResult:
 
 
 @dataclass(frozen=True)
+class ComposeLayersResult:
+    """图层合成结果：2:1 全景合成图写入工作目录后的路径与尺寸。"""
+
+    path: str
+    base: str
+    width: int
+    height: int
+    layer_count: int
+    bytes: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "base": self.base,
+            "width": self.width,
+            "height": self.height,
+            "layer_count": self.layer_count,
+            "bytes": self.bytes,
+        }
+
+
+@dataclass(frozen=True)
 class AdjustResult:
     """裁剪/缩放结果（写盘后返回路径与尺寸）。"""
 

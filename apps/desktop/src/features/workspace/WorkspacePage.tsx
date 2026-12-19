@@ -8,6 +8,7 @@ import {
   ActionBar,
   DockColumn,
   FloatingCardsLayer,
+  ImportConfirmDialog,
   PreviewPanel,
   RandomImageDialog,
   RecolorDialog,
@@ -23,7 +24,7 @@ export function WorkspacePage(): React.JSX.Element {
   const visible = useWorkspaceStore((state) => state.visible);
   const layout = useWorkspaceStore((state) => state.layout);
   const initialize = useWorkspaceStore((state) => state.initialize);
-  const importPath = useWorkspaceStore((state) => state.importPath);
+  const requestImport = useWorkspaceStore((state) => state.requestImport);
   const applyProgress = useWorkspaceStore((state) => state.applyProgress);
   const setLayout = useWorkspaceStore((state) => state.setLayout);
 
@@ -71,7 +72,7 @@ export function WorkspacePage(): React.JSX.Element {
           });
           return;
         }
-        void importPath(image);
+        requestImport(image);
       });
 
       if (cancelled) {
@@ -88,7 +89,7 @@ export function WorkspacePage(): React.JSX.Element {
       cancelled = true;
       for (const off of unlisteners) off();
     };
-  }, [applyProgress, importPath]);
+  }, [applyProgress, requestImport]);
 
   const handleViewportDragOver = (event: React.DragEvent<HTMLDivElement>): void => {
     if (!draggingCardId) return;
@@ -220,6 +221,7 @@ export function WorkspacePage(): React.JSX.Element {
       <FloatingCardsLayer registry={registry} />
       <RandomImageDialog />
       <RecolorDialog />
+      <ImportConfirmDialog />
       <StatusBar />
     </div>
   );

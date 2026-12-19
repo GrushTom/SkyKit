@@ -20,6 +20,7 @@ from ..services import (
     convert_to_directory,
     crop_to_file,
     export_cts_faces_from_file,
+    compose_layers,
     fetch_random_image,
     inspect_image,
     plan_pack_from_file,
@@ -72,6 +73,7 @@ _STAGES = {
     "adjust_image": "adjust",
     "random_image_fetch": "random",
     "recolor_image": "recolor",
+    "layers_compose": "layers",
 }
 
 _PACK_KEYS = frozenset(
@@ -316,8 +318,26 @@ def handle_recolor_image(
     return result.to_dict()
 
 
+def handle_layers_compose(
+    params: dict[str, Any], context: TaskContext
+) -> dict[str, Any]:
+    """把带透明通道的元素图层合成到 2:1 全景底图，结果落在工作目录的 layers/ 下。"""
+    reject_unknown(params, frozenset({"base", "output_dir", "layers"}))
+    base = get_str(params, "base", required=True)
+    output_dir = get_str(params, "output_dir", required=True)
+    layers = params.get("layers", [])
+    assert base is not None and output_dir is not None
+    if not isinstance(layers, list):
+        raise invalid_argument("layers 必须是 JSON 数组")
+    context.check_cancelled()
+    result = compose_layers(base, output_dir, layers, progress=context.progress)
+    context.check_cancelled()
+    return result.to_dict()
+
+
 #: 方法名 → 处理器（health / 业务方法；cancel_task/shutdown 由 server 处理）。
-HANDLERS: dict[str, Callable[[dict[str, Any], TaskContext], dict[str, Any]]] = {    "health": handle_health,
+HANDLERS: dict[str, Callable[[dict[str, Any], TaskContext], dict[str, Any]]] = {
+    "health": handle_health,
     "inspect_image": handle_inspect_image,
     "convert_image": handle_convert_image,
     "adjust_image": handle_adjust_image,
@@ -326,6 +346,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], TaskContext], dict[str, Any]]] = {
     "export_faces": handle_export_faces,
     "random_image_fetch": handle_random_image_fetch,
     "recolor_image": handle_recolor_image,
+    "layers_compose": handle_layers_compose,
 }
 
 __all__ = [

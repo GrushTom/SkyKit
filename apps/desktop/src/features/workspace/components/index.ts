@@ -1,5 +1,6 @@
 export { ActionBar } from "./ActionBar";
 export { DockColumn, FloatingCardsLayer } from "./DockColumn";
+export { ImportConfirmDialog } from "./ImportConfirmDialog";
 export { LeftPanel } from "./LeftPanel";
 export { usePanelCardRegistry } from "./PanelCards";
 export { PreviewPanel } from "./PreviewPanel";

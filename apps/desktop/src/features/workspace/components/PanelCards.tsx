@@ -5,8 +5,10 @@ import {
   CloudSun,
   Download,
   FolderOpen,
+  History,
   ImageIcon,
   Info,
+  Layers,
   Package,
   RefreshCw,
   Shuffle,
@@ -46,6 +48,7 @@ import {
 } from "../types";
 
 import type { DockCardMeta } from "./DockCard";
+import { HistoryCardContent, LayersCardContent } from "./LayerCards";
 
 const EDGE_LABELS: Record<string, string> = {
   top: "上边",
@@ -702,6 +705,18 @@ export function usePanelCardRegistry(): Record<PanelCardId, DockCardMeta> {
         title: "图片设置",
         icon: SlidersHorizontal,
         content: <ImageSettingsCardContent />,
+      },
+      layers: {
+        id: "layers",
+        title: "图层",
+        icon: Layers,
+        content: <LayersCardContent />,
+      },
+      history: {
+        id: "history",
+        title: "历史记录",
+        icon: History,
+        content: <HistoryCardContent />,
       },
       sky: {
         id: "sky",

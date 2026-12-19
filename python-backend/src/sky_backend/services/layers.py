@@ -1,0 +1,300 @@
+"""图层合成服务：2:1 全景底图 + 带透明通道的图层 → 合成 PNG。
+
+语义复用 ``core.layers.compose_equirect_layers``；服务层负责参数校验、
+输入文件检查、确定性输出命名与旧结果清理。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+from ..core.image_detector import detect_image
+from ..core.image_loader import load_image
+from ..core.layers import (
+    BLEND_MODES,
+    BLUR_MAX_PX,
+    ERODE_MAX_PX,
+    MAX_LAYERS,
+    STROKE_MAX_PX,
+    LayerEdge,
+    LayerSpec,
+    compose_equirect_layers,
+)
+from ..errors import BackendError, TaskCancelled, invalid_argument, translate_image_error
+from ..models.settings import ImageKind
+from ..utils.image_utils import save_png
+from .recolor import parse_color
+from .results import ComposeLayersResult
+
+#: 最多保留多少个图层合成结果文件。
+KEEP_FILES = 16
+
+#: 图层对象的允许字段。
+_LAYER_KEYS = frozenset(
+    {
+        "path",
+        "name",
+        "visible",
+        "opacity",
+        "blend",
+        "lon",
+        "lat",
+        "width_deg",
+        "rotation",
+        "flip_h",
+        "flip_v",
+        "edge",
+    }
+)
+#: 图层边缘对象的允许字段。
+_EDGE_KEYS = frozenset(
+    {
+        "stroke_px",
+        "stroke_color",
+        "erode_px",
+        "blur_px",
+        "decontaminate",
+        "darken",
+    }
+)
+
+
+def _number(
+    source: Mapping[str, Any],
+    name: str,
+    *,
+    default: float,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> float:
+    value = source.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise invalid_argument(f"参数 {name} 必须是数字")
+    number = float(value)
+    if not math.isfinite(number):
+        raise invalid_argument(f"参数 {name} 必须是有限数字")
+    if minimum is not None and number < minimum:
+        raise invalid_argument(f"参数 {name} 不能小于 {minimum}")
+    if maximum is not None and number > maximum:
+        raise invalid_argument(f"参数 {name} 不能大于 {maximum}")
+    return number
+
+
+def _boolean(source: Mapping[str, Any], name: str, *, default: bool) -> bool:
+    value = source.get(name, default)
+    if not isinstance(value, bool):
+        raise invalid_argument(f"参数 {name} 必须是布尔值")
+    return value
+
+
+def _string(source: Mapping[str, Any], name: str, *, default: str = "") -> str:
+    value = source.get(name, default)
+    if not isinstance(value, str):
+        raise invalid_argument(f"参数 {name} 必须是字符串")
+    return value.strip()
+
+
+def parse_edge(raw: Any) -> LayerEdge:
+    """校验并解析图层边缘参数对象。"""
+    if raw is None:
+        return LayerEdge()
+    if not isinstance(raw, Mapping):
+        raise invalid_argument("edge 必须是 JSON 对象")
+    unknown = sorted(set(raw) - _EDGE_KEYS)
+    if unknown:
+        raise invalid_argument(f"edge 不支持的参数：{', '.join(unknown)}")
+    stroke_px = _number(raw, "stroke_px", default=0.0, minimum=0.0, maximum=STROKE_MAX_PX)
+    erode_px = _number(raw, "erode_px", default=0.0, minimum=0.0, maximum=ERODE_MAX_PX)
+    blur_px = _number(raw, "blur_px", default=0.0, minimum=0.0, maximum=BLUR_MAX_PX)
+    darken = _number(raw, "darken", default=0.0, minimum=0.0, maximum=1.0)
+    stroke_color = _string(raw, "stroke_color", default="#000000") or "#000000"
+    try:
+        parse_color(stroke_color)
+    except ValueError as error:
+        raise invalid_argument(str(error)) from error
+    return LayerEdge(
+        stroke_px=stroke_px,
+        stroke_color=stroke_color,
+        erode_px=erode_px,
+        blur_px=blur_px,
+        decontaminate=_boolean(raw, "decontaminate", default=True),
+        darken=darken,
+    )
+
+
+def parse_layer_spec(raw: Any) -> LayerSpec:
+    """校验并解析单个图层对象。"""
+    if not isinstance(raw, Mapping):
+        raise invalid_argument("layers 中的每一项都必须是 JSON 对象")
+    unknown = sorted(set(raw) - _LAYER_KEYS)
+    if unknown:
+        raise invalid_argument(f"图层不支持参数：{', '.join(unknown)}")
+    path = _string(raw, "path")
+    if not path:
+        raise invalid_argument("图层缺少必填参数：path")
+    blend = _string(raw, "blend", default="normal") or "normal"
+    if blend not in BLEND_MODES:
+        raise invalid_argument(f"不支持的混合模式：{blend}", allowed=list(BLEND_MODES))
+    return LayerSpec(
+        path=path,
+        name=_string(raw, "name"),
+        visible=_boolean(raw, "visible", default=True),
+        opacity=_number(raw, "opacity", default=1.0, minimum=0.0, maximum=1.0),
+        blend=blend,
+        lon=_number(raw, "lon", default=180.0),
+        lat=_number(raw, "lat", default=0.0, minimum=-90.0, maximum=90.0),
+        width_deg=_number(raw, "width_deg", default=90.0, minimum=1.0, maximum=360.0),
+        rotation=_number(raw, "rotation", default=0.0),
+        flip_h=_boolean(raw, "flip_h", default=False),
+        flip_v=_boolean(raw, "flip_v", default=False),
+        edge=parse_edge(raw.get("edge")),
+    )
+
+
+def parse_layers(raw_layers: Any) -> tuple[LayerSpec, ...]:
+    """校验图层数组（最多 ``MAX_LAYERS`` 个）。"""
+    if raw_layers is None:
+        return ()
+    if not isinstance(raw_layers, Sequence) or isinstance(raw_layers, (str, bytes)):
+        raise invalid_argument("layers 必须是 JSON 数组")
+    if len(raw_layers) > MAX_LAYERS:
+        raise invalid_argument(f"图层数量不能超过 {MAX_LAYERS} 个")
+    specs = tuple(parse_layer_spec(item) for item in raw_layers)
+    for spec in specs:
+        if not Path(spec.path).is_file():
+            raise invalid_argument(f"找不到图层图片：{spec.path}")
+    return specs
+
+
+def _file_stamp(path: Path) -> dict[str, Any]:
+    stat = path.stat()
+    return {"path": str(path.resolve()), "mtime_ns": stat.st_mtime_ns, "size": stat.st_size}
+
+
+def _token(base: Path, specs: Sequence[LayerSpec]) -> str:
+    """按底图与所有图层的内容标识计算确定性短哈希。"""
+    payload = {
+        "base": _file_stamp(base),
+        "layers": [
+            {
+                "file": _file_stamp(Path(spec.path)),
+                "name": spec.name,
+                "visible": spec.visible,
+                "opacity": round(spec.opacity, 4),
+                "blend": spec.blend,
+                "lon": round(spec.lon % 360.0, 3),
+                "lat": round(spec.lat, 3),
+                "width_deg": round(spec.width_deg, 3),
+                "rotation": round(spec.rotation % 360.0, 3),
+                "flip_h": spec.flip_h,
+                "flip_v": spec.flip_v,
+                "edge": {
+                    "stroke_px": spec.edge.stroke_px,
+                    "stroke_color": spec.edge.stroke_color.upper(),
+                    "erode_px": spec.edge.erode_px,
+                    "blur_px": spec.edge.blur_px,
+                    "decontaminate": spec.edge.decontaminate,
+                    "darken": spec.edge.darken,
+                },
+            }
+            for spec in specs
+        ],
+    }
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha1(encoded).hexdigest()[:12]
+
+
+def _prune(directory: Path) -> None:
+    """只保留最近的 KEEP_FILES 个合成结果，避免工作目录堆积。"""
+    files = sorted(directory.glob("composed-*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for stale in files[KEEP_FILES:]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+
+
+def compose_layers(
+    base_path: str,
+    output_dir: str,
+    layers: Any,
+    *,
+    progress: Callable[[int, str], None] | None = None,
+) -> ComposeLayersResult:
+    """把 ``layers`` 合成到 ``base_path``（必须是 2:1 全景图）并写出 PNG。
+
+    输出位于 ``<output_dir>/layers/composed-<12位哈希>.png``，输入相同则复用同一文件。
+    """
+    if not str(output_dir).strip():
+        raise invalid_argument("输出目录不能为空")
+    base_file = Path(base_path)
+    if not base_file.is_file():
+        raise invalid_argument(f"找不到底图：{base_path}")
+    specs = parse_layers(layers)
+
+    try:
+        loaded = load_image(base_path)
+        detection = detect_image(loaded)
+    except TaskCancelled:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise translate_image_error(exc) from exc
+    if detection.kind != ImageKind.EQUIRECTANGULAR:
+        raise invalid_argument("图层合成仅支持 360° 全景图（2:1）")
+
+    out_dir = Path(output_dir) / "layers"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"composed-{_token(base_file, specs)}.png"
+
+    if not out_path.is_file():
+        if progress:
+            progress(10, "正在读取底图")
+        try:
+            composed = compose_equirect_layers(
+                loaded.image,
+                specs,
+                progress=(
+                    (lambda fraction, message: progress(int(15 + fraction * 70), message))
+                    if progress
+                    else None
+                ),
+            )
+            if progress:
+                progress(90, "正在写入结果")
+            save_png(composed, out_path)
+        except TaskCancelled:
+            raise
+        except BackendError:
+            raise
+        except FileNotFoundError as exc:
+            raise invalid_argument(str(exc)) from exc
+        except (ValueError, OSError) as exc:
+            raise invalid_argument(str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise translate_image_error(exc) from exc
+
+    _prune(out_dir)
+    if progress:
+        progress(100, "图层合成完成")
+    width, height = loaded.width, loaded.height
+    return ComposeLayersResult(
+        path=str(out_path),
+        base=str(base_file),
+        width=width,
+        height=height,
+        layer_count=len(specs),
+        bytes=out_path.stat().st_size,
+    )
+
+
+__all__ = [
+    "KEEP_FILES",
+    "compose_layers",
+    "parse_edge",
+    "parse_layer_spec",
+    "parse_layers",
+]

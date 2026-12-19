@@ -1,0 +1,456 @@
+import {
+  Check,
+  Loader2,
+  Redo2,
+  RotateCw,
+  Undo2,
+  X,
+} from "lucide-react";
+import * as React from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  layerBoxPercent,
+  layerUvRect,
+  moveLayerByPixels,
+  normalizeLon,
+  pointerAngleDeg,
+  rotateByPointer,
+  scaleWidthByRadius,
+  wrapOffsets,
+} from "@/lib/layers-math";
+import { cn } from "@/lib/utils";
+
+import { isLayerDirty, useWorkspaceStore } from "../store";
+import { type LayerSpec } from "../types";
+
+type Corner = "nw" | "ne" | "se" | "sw";
+type DragMode = "move" | "scale" | "rotate";
+
+const HANDLE_POSITIONS: Record<Corner, React.CSSProperties> = {
+  nw: { left: -5, top: -5 },
+  ne: { right: -5, top: -5 },
+  se: { right: -5, bottom: -5 },
+  sw: { left: -5, bottom: -5 },
+};
+
+const CORNER_CURSORS: Record<Corner, string> = {
+  nw: "nwse-resize",
+  ne: "nesw-resize",
+  se: "nwse-resize",
+  sw: "nesw-resize",
+};
+
+interface DragSession {
+  mode: DragMode;
+  layerId: string;
+  layerName: string;
+  startLon: number;
+  startLat: number;
+  startWidthDeg: number;
+  startRotation: number;
+  startRadiusPx: number;
+  startAngleDeg: number;
+  centerX: number;
+  centerY: number;
+  startX: number;
+  startY: number;
+  boxWidth: number;
+  boxHeight: number;
+}
+
+/** 把 2:1 的画布贴合可用区域（保留 12px 内边距）。 */
+function useFitBox(): {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  width: number;
+  height: number;
+} {
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = React.useState({ width: 0, height: 0 });
+
+  React.useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const update = (): void => {
+      const availableWidth = Math.max(120, element.clientWidth - 24);
+      const availableHeight = Math.max(80, element.clientHeight - 24);
+      const width = Math.floor(Math.min(availableWidth, availableHeight * 2));
+      setSize((current) =>
+        current.width === width && current.height === Math.floor(width / 2)
+          ? current
+          : { width, height: Math.floor(width / 2) },
+      );
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  return { containerRef, width: size.width, height: size.height };
+}
+
+/**
+ * 平面等距柱状（2:1）图层编辑画布：
+ * - 底图（layerBaseUrl）铺满画布，图层按经纬度投影为 DOM 叠层（所见即所得）；
+ * - 拖动图层平移、四角手柄等比缩放、顶部手柄旋转（Shift 吸附 15°）；
+ * - 所有交互只修改草稿，点「确定」才调用后端合成并重新生成天空。
+ */
+export function LayerEditorCanvas(): React.JSX.Element {
+  const imageUrl = useWorkspaceStore((state) => state.imageUrl);
+  const layerBaseUrl = useWorkspaceStore((state) => state.layerBaseUrl);
+  const layers = useWorkspaceStore((state) => state.layers);
+  const appliedLayers = useWorkspaceStore((state) => state.appliedLayers);
+  const selectedLayerId = useWorkspaceStore((state) => state.selectedLayerId);
+  const historyIndex = useWorkspaceStore((state) => state.historyIndex);
+  const historyLength = useWorkspaceStore((state) => state.layerHistory.length);
+  const layerBusy = useWorkspaceStore((state) => state.layerBusy);
+  const layerError = useWorkspaceStore((state) => state.layerError);
+  const selectLayer = useWorkspaceStore((state) => state.selectLayer);
+  const updateLayer = useWorkspaceStore((state) => state.updateLayer);
+  const commitLayerChange = useWorkspaceStore((state) => state.commitLayerChange);
+  const undoHistory = useWorkspaceStore((state) => state.undoHistory);
+  const redoHistory = useWorkspaceStore((state) => state.redoHistory);
+  const applyLayers = useWorkspaceStore((state) => state.applyLayers);
+  const discardDraft = useWorkspaceStore((state) => state.discardDraft);
+
+  const { containerRef, width, height } = useFitBox();
+  const canvasRef = React.useRef<HTMLDivElement | null>(null);
+
+  const baseUrl = layerBaseUrl ?? imageUrl;
+  const selectedLayer = layers.find((item) => item.id === selectedLayerId) ?? null;
+  const dirty = isLayerDirty({ layers, appliedLayers });
+  const canUndo = historyIndex > 0;
+  const canRedo = historyIndex < historyLength - 1;
+
+  const beginDrag = React.useCallback(
+    (
+      event: React.PointerEvent<HTMLElement>,
+      layer: LayerSpec,
+      mode: DragMode,
+    ): void => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (layerBusy) return;
+      const state = useWorkspaceStore.getState();
+      state.selectLayer(layer.id);
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const primary = canvas.querySelector<HTMLElement>(
+        `[data-layer-primary="true"][data-layer-id="${CSS.escape(layer.id)}"]`,
+      );
+      if (!primary) return;
+      const rect = primary.getBoundingClientRect();
+      const boxRect = canvas.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const session: DragSession = {
+        mode,
+        layerId: layer.id,
+        layerName: layer.name,
+        startLon: layer.lon,
+        startLat: layer.lat,
+        startWidthDeg: layer.widthDeg,
+        startRotation: layer.rotation,
+        startRadiusPx: Math.hypot(event.clientX - centerX, event.clientY - centerY),
+        startAngleDeg: pointerAngleDeg(centerX, centerY, event.clientX, event.clientY),
+        centerX,
+        centerY,
+        startX: event.clientX,
+        startY: event.clientY,
+        boxWidth: boxRect.width,
+        boxHeight: boxRect.height,
+      };
+
+      const handleMove = (moveEvent: PointerEvent): void => {
+        const current = useWorkspaceStore.getState();
+        const target = current.layers.find((item) => item.id === session.layerId);
+        if (!target) return;
+        if (session.mode === "move") {
+          const next = moveLayerByPixels(
+            { lon: session.startLon, lat: session.startLat },
+            moveEvent.clientX - session.startX,
+            moveEvent.clientY - session.startY,
+            session.boxWidth,
+            session.boxHeight,
+          );
+          current.updateLayer(session.layerId, next);
+        } else if (session.mode === "scale") {
+          const radius = Math.hypot(
+            moveEvent.clientX - session.centerX,
+            moveEvent.clientY - session.centerY,
+          );
+          current.updateLayer(session.layerId, {
+            widthDeg: scaleWidthByRadius(
+              session.startWidthDeg,
+              session.startRadiusPx,
+              radius,
+            ),
+          });
+        } else {
+          const angle = pointerAngleDeg(
+            session.centerX,
+            session.centerY,
+            moveEvent.clientX,
+            moveEvent.clientY,
+          );
+          current.updateLayer(session.layerId, {
+            rotation: rotateByPointer(
+              session.startRotation,
+              session.startAngleDeg,
+              angle,
+              moveEvent.shiftKey ? 15 : 0,
+            ),
+          });
+        }
+      };
+
+      const handleUp = (): void => {
+        window.removeEventListener("pointermove", handleMove);
+        window.removeEventListener("pointerup", handleUp);
+        window.removeEventListener("pointercancel", handleUp);
+        const label =
+          session.mode === "move"
+            ? `移动图层：${session.layerName}`
+            : session.mode === "scale"
+              ? `缩放图层：${session.layerName}`
+              : `旋转图层：${session.layerName}`;
+        useWorkspaceStore.getState().commitLayerChange(label);
+      };
+
+      window.addEventListener("pointermove", handleMove);
+      window.addEventListener("pointerup", handleUp);
+      window.addEventListener("pointercancel", handleUp);
+    },
+    [layerBusy],
+  );
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const modifier = event.ctrlKey || event.metaKey;
+    if (modifier && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      if (event.shiftKey) redoHistory();
+      else undoHistory();
+      return;
+    }
+    if (modifier && event.key.toLowerCase() === "y") {
+      event.preventDefault();
+      redoHistory();
+      return;
+    }
+    if (!selectedLayer) return;
+    const step = event.shiftKey ? 5 : 1;
+    let next: Partial<LayerSpec> | null = null;
+    if (event.key === "ArrowLeft") {
+      next = { lon: normalizeLon(selectedLayer.lon - step) };
+    } else if (event.key === "ArrowRight") {
+      next = { lon: normalizeLon(selectedLayer.lon + step) };
+    } else if (event.key === "ArrowUp") {
+      next = { lat: Math.min(90, selectedLayer.lat + step) };
+    } else if (event.key === "ArrowDown") {
+      next = { lat: Math.max(-90, selectedLayer.lat - step) };
+    }
+    if (next) {
+      event.preventDefault();
+      updateLayer(selectedLayer.id, next);
+      commitLayerChange(`移动图层：${selectedLayer.name}`);
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* 图层编辑工具条 */}
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-background/85 px-3 select-none">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-[11px] text-muted-foreground">
+            拖动移动 · 四角等比缩放 · 顶部手柄旋转（Shift 吸附 15°）· 方向键微调
+          </span>
+          {dirty ? (
+            <Badge variant="warning">有未应用修改</Badge>
+          ) : layers.length > 0 ? (
+            <Badge variant="success">已应用</Badge>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-1.5 text-[11px]"
+            disabled={!canUndo}
+            onClick={undoHistory}
+            aria-label="撤销"
+            title="撤销 (Ctrl+Z)"
+          >
+            <Undo2 className="size-3" aria-hidden="true" />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-1.5 text-[11px]"
+            disabled={!canRedo}
+            onClick={redoHistory}
+            aria-label="重做"
+            title="重做 (Ctrl+Y)"
+          >
+            <Redo2 className="size-3" aria-hidden="true" />
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-6 px-2 text-[11px]"
+            disabled={layerBusy}
+            onClick={discardDraft}
+            title="回到最近一次已应用的画面"
+          >
+            <X className="size-3" aria-hidden="true" />
+            放弃修改
+          </Button>
+          <Button
+            size="sm"
+            className="h-6 px-2 text-[11px]"
+            disabled={layerBusy || !dirty}
+            onClick={() => {
+              void applyLayers();
+            }}
+            data-tour="layer-apply"
+          >
+            {layerBusy ? (
+              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+            ) : (
+              <Check className="size-3" aria-hidden="true" />
+            )}
+            确定
+          </Button>
+        </div>
+      </div>
+
+      {layerError ? (
+        <p className="mx-3 mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-[11px] text-destructive">
+          {layerError}
+        </p>
+      ) : null}
+
+      <div
+        ref={containerRef}
+        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3"
+      >
+        {baseUrl && width > 0 ? (
+          <div
+            ref={canvasRef}
+            tabIndex={0}
+            role="application"
+            aria-label="图层编辑画布"
+            data-tour="layer-canvas"
+            onKeyDown={handleKeyDown}
+            onPointerDown={(event) => {
+              if (event.target === event.currentTarget) selectLayer(null);
+            }}
+            className="relative shrink-0 overflow-hidden rounded-md border border-border bg-canvas shadow-card outline-none select-none focus-visible:ring-2 focus-visible:ring-ring"
+            style={{ width, height }}
+          >
+            <img
+              src={baseUrl}
+              alt="全景底图"
+              draggable={false}
+              className="pointer-events-none absolute inset-0 size-full object-fill"
+            />
+
+            {layers.map((layer) => {
+              if (!layer.visible) return null;
+              const rect = layerUvRect(layer);
+              const offsets = wrapOffsets(rect);
+              const selected = layer.id === selectedLayerId;
+              const scaleX = layer.flipH ? -1 : 1;
+              const scaleY = layer.flipV ? -1 : 1;
+              const transform = `rotate(${String(layer.rotation)}deg) scaleX(${String(scaleX)}) scaleY(${String(scaleY)})`;
+              return offsets.map((offset) => {
+                const box = layerBoxPercent(rect, offset);
+                const primary = offset === 0;
+                return (
+                  <div
+                    key={`${layer.id}:${String(offset)}`}
+                    data-layer-id={layer.id}
+                    data-layer-primary={primary ? "true" : "false"}
+                    data-selected={selected ? "true" : "false"}
+                    className={cn(
+                      "absolute touch-none",
+                      layerBusy ? "cursor-wait" : "cursor-move",
+                    )}
+                    style={{
+                      left: `${String(box.left)}%`,
+                      top: `${String(box.top)}%`,
+                      width: `${String(box.width)}%`,
+                      height: `${String(box.height)}%`,
+                      transform,
+                      transformOrigin: "50% 50%",
+                      opacity: layer.opacity,
+                      mixBlendMode: layer.blend,
+                    }}
+                    onPointerDown={(event) => {
+                      beginDrag(event, layer, "move");
+                    }}
+                  >
+                    <img
+                      src={layer.imageUrl}
+                      alt={layer.name}
+                      draggable={false}
+                      className="pointer-events-none size-full object-fill"
+                    />
+                    {primary && selected ? (
+                      <div className="pointer-events-none absolute inset-0 border border-primary">
+                        {(["nw", "ne", "se", "sw"] as const).map((corner) => (
+                          <span
+                            key={corner}
+                            role="presentation"
+                            onPointerDown={(event) => {
+                              beginDrag(event, layer, "scale");
+                            }}
+                            style={{
+                              ...HANDLE_POSITIONS[corner],
+                              cursor: CORNER_CURSORS[corner],
+                            }}
+                            className="pointer-events-auto absolute size-2.5 rounded-[2px] border border-primary bg-background shadow"
+                          />
+                        ))}
+                        <button
+                          type="button"
+                          aria-label="旋转图层（按住 Shift 吸附 15°）"
+                          title="旋转（Shift 吸附 15°）"
+                          onPointerDown={(event) => {
+                            beginDrag(event, layer, "rotate");
+                          }}
+                          style={{ top: -30 }}
+                          className="pointer-events-auto absolute left-1/2 flex size-6 -translate-x-1/2 cursor-grab items-center justify-center rounded-full border border-primary bg-background text-primary shadow active:cursor-grabbing"
+                        >
+                          <RotateCw className="size-3" aria-hidden="true" />
+                        </button>
+                        <span
+                          className="absolute left-1/2 -translate-x-1/2 rounded-[2px] bg-primary"
+                          style={{ top: -6, width: 1, height: 6 }}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              });
+            })}
+
+            {layers.length === 0 ? (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span className="rounded-md border border-border bg-panel/85 px-3 py-1.5 text-[11px] text-muted-foreground shadow-hud backdrop-blur">
+                  在左侧「图层」卡片添加图片图层后，即可在这里拖动、缩放、旋转
+                </span>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">正在准备画布…</p>
+        )}
+      </div>
+    </div>
+  );
+}

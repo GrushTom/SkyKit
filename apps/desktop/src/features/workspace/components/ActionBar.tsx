@@ -166,7 +166,9 @@ export function ActionBar(): React.JSX.Element {
                 size="icon"
                 aria-label="移除当前图片"
                 className="size-5"
-                onClick={clearImage}
+                onClick={() => {
+                  clearImage();
+                }}
                 disabled={busy}
               >
                 <X className="size-3" aria-hidden="true" />
@@ -332,5 +334,6 @@ function taskKindLabel(kind: string | null): string {
   if (kind === "adjust") return "图片调整";
   if (kind === "export") return "导出";
   if (kind === "recolor") return "换色";
+  if (kind === "layers") return "图层";
   return "";
 }

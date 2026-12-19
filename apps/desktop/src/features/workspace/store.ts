@@ -32,12 +32,19 @@ import {
   RANDOM_CATEGORIES,
   RANDOM_SOURCES,
   RECOLOR_PRESETS,
+  DEFAULT_LAYER_EDGE,
+  MAX_LAYERS,
+  toLayerPayload,
   type AdjustInfo,
+  type ComposeLayersInfo,
   type ConvertInfo,
   type CtsExportInfo,
   type FaceSize,
   type ImageKindValue,
   type InspectInfo,
+  type LayerEdgeSettings,
+  type LayerHistoryEntry,
+  type LayerSpec,
   type LayoutState,
   type PanelVisibility,
   type PackBuildInfo,
@@ -107,6 +114,83 @@ const IDLE_RECOLOR: RecolorState = {
 let recolorTimer: ReturnType<typeof setTimeout> | null = null;
 let recolorSeq = 0;
 
+/** 历史记录最多保留的快照数。 */
+export const HISTORY_LIMIT = 50;
+
+/** 等待用户确认的导入动作（存在图层时导入新图片 / 清空图片前确认）。 */
+export interface PendingImport {
+  action: "import" | "clear";
+  path: string | null;
+  adjusted?: boolean;
+}
+
+function cloneLayers(layers: readonly LayerSpec[]): LayerSpec[] {
+  return layers.map((layer) => ({
+    ...layer,
+    edge: { ...layer.edge },
+  }));
+}
+
+/** 用后端请求载荷做指纹，判断草稿图层与「已应用」是否一致。 */
+export function layerFingerprint(layers: readonly LayerSpec[]): string {
+  return JSON.stringify(layers.map(toLayerPayload));
+}
+
+/** 判断当前草稿是否有尚未「确定」的应用（用于拦截转换 / 生成资源包）。 */
+export function isLayerDirty(
+  state: Pick<WorkspaceState, "layers" | "appliedLayers">,
+): boolean {
+  if (state.layers.length === 0 && state.appliedLayers.length === 0) return false;
+  return layerFingerprint(state.layers) !== layerFingerprint(state.appliedLayers);
+}
+
+interface HistoryCarrier {
+  layerHistory: LayerHistoryEntry[];
+  historyIndex: number;
+  layers: LayerSpec[];
+  selectedLayerId: string | null;
+}
+
+/**
+ * 在历史当前位置之后追加一条快照（并截断「未来」分支），返回新的历史字段。
+ * 若尚无任何快照，会先补一条「原始画面」作为可回溯基线。
+ */
+function appendHistory(
+  state: HistoryCarrier,
+  label: string,
+  applied = false,
+): { layerHistory: LayerHistoryEntry[]; historyIndex: number } {
+  let history = state.layerHistory.slice(0, Math.max(0, state.historyIndex + 1));
+  let index = state.historyIndex;
+  if (history.length === 0) {
+    history = [
+      {
+        id: createTaskId("history"),
+        label: "原始画面",
+        time: Date.now(),
+        layers: [],
+        selectedId: null,
+        applied: false,
+      },
+    ];
+    index = 0;
+  }
+  history.push({
+    id: createTaskId("history"),
+    label,
+    time: Date.now(),
+    layers: cloneLayers(state.layers),
+    selectedId: state.selectedLayerId,
+    applied,
+  });
+  index += 1;
+  while (history.length > HISTORY_LIMIT) {
+    history.shift();
+    index -= 1;
+  }
+  return { layerHistory: history, historyIndex: index };
+}
+
 interface WorkspaceState {
   initialized: boolean;
   initError: string | null;
@@ -139,14 +223,53 @@ interface WorkspaceState {
   recolor: RecolorState;
   lastAction: string | null;
 
+  /* ---- 图层编辑会话（不落盘，换图 / 关闭应用即清空） ---- */
+  /** 图层草稿（画布与图层面板实时编辑的对象）。 */
+  layers: LayerSpec[];
+  /** 最近一次「确定」时的图层快照，用于判断是否存在未应用修改。 */
+  appliedLayers: LayerSpec[];
+  /** 图层合成用的干净底图（未叠加任何图层的图片路径 / URL）。 */
+  layerBasePath: string | null;
+  layerBaseUrl: string | null;
+  selectedLayerId: string | null;
+  layerHistory: LayerHistoryEntry[];
+  historyIndex: number;
+  layerBusy: boolean;
+  layerError: string | null;
+  pendingImport: PendingImport | null;
+
   initialize: () => Promise<void>;
   importFromDialog: () => Promise<void>;
-  importPath: (path: string, options?: { adjusted?: boolean }) => Promise<void>;
+  importPath: (
+    path: string,
+    options?: { adjusted?: boolean; keepLayers?: boolean },
+  ) => Promise<void>;
+  /** 外部导入入口：存在图层时先挂起并弹确认框。 */
+  requestImport: (path: string, options?: { adjusted?: boolean }) => void;
+  confirmPendingImport: () => Promise<void>;
+  cancelPendingImport: () => void;
+
+  /* ---- 图层 ---- */
+  addLayerFromDialog: () => Promise<void>;
+  addLayerPath: (path: string) => Promise<void>;
+  removeLayer: (id: string) => void;
+  updateLayer: (id: string, patch: Partial<LayerSpec>) => void;
+  updateLayerEdge: (id: string, patch: Partial<LayerEdgeSettings>) => void;
+  commitLayerChange: (label: string) => void;
+  selectLayer: (id: string | null) => void;
+  moveLayerOrder: (id: string, direction: -1 | 1) => void;
+  reorderLayer: (draggedId: string, beforeId: string | null) => void;
+  jumpHistory: (index: number) => void;
+  undoHistory: () => void;
+  redoHistory: () => void;
+  applyLayers: () => Promise<void>;
+  discardDraft: () => void;
+  clearLayerError: () => void;
   openRandomImage: () => Promise<void>;
   closeRandomImage: () => void;
   setRandomCategory: (category: string) => Promise<void>;
   drawRandomImage: () => Promise<void>;
-  acceptRandomImage: () => Promise<void>;
+  acceptRandomImage: () => void;
   openRecolor: () => Promise<void>;
   closeRecolor: () => void;
   setRecolorParams: (patch: {
@@ -156,7 +279,7 @@ interface WorkspaceState {
   }) => void;
   previewRecolor: () => Promise<void>;
   resetRecolor: () => Promise<void>;
-  clearImage: () => void;
+  clearImage: (force?: boolean) => void;
   convertImage: () => Promise<void>;
   planPack: () => Promise<void>;
   buildPack: () => Promise<void>;
@@ -302,6 +425,17 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       recolor: IDLE_RECOLOR,
       lastAction: null,
 
+      layers: [],
+      appliedLayers: [],
+      layerBasePath: null,
+      layerBaseUrl: null,
+      selectedLayerId: null,
+      layerHistory: [],
+      historyIndex: -1,
+      layerBusy: false,
+      layerError: null,
+      pendingImport: null,
+
       initialize: async () => {
         if (get().initialized) return;
         try {
@@ -329,7 +463,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
       },
 
-      importPath: async (path: string, options?: { adjusted?: boolean }) => {
+      importPath: async (path: string, options?: { adjusted?: boolean; keepLayers?: boolean }) => {
         if (!isSupportedImagePath(path)) {
           set({
             task: taskError(null, `不支持的图片格式：${path}（支持 PNG / JPG / JPEG / WebP）`),
@@ -342,13 +476,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const inspect = await requestResult<InspectInfo>("inspect_image", { path });
           const imageUrl = await toAssetUrl(path);
           const kind = detectedKind(inspect) ?? "auto";
-          set({
+          const keepLayers = options?.keepLayers === true;
+          set((current) => ({
             imagePath: path,
             imageUrl,
             inspect,
             kind,
             imageLoading: false,
-            originalPath: options?.adjusted === true ? (get().originalPath ?? path) : path,
+            originalPath: options?.adjusted === true ? (current.originalPath ?? path) : path,
             adjusted: options?.adjusted === true,
             ctsExport: null,
             convert: null,
@@ -357,8 +492,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             plan: null,
             planError: null,
             build: null,
+            // 仅图层「确定」后的内部导入保留编辑会话；其它情况（换图 / 裁剪 / 换色 / 恢复原图）
+            // 把当前画面视为新的干净底图，清空图层与历史，避免把已合成的图再叠一遍图层。
+            ...(keepLayers
+              ? {}
+              : {
+                  layers: [],
+                  appliedLayers: [],
+                  selectedLayerId: null,
+                  layerHistory: [],
+                  historyIndex: -1,
+                  layerError: null,
+                  layerBusy: false,
+                  pendingImport: null,
+                  layerBasePath: path,
+                  layerBaseUrl: imageUrl,
+                }),
             lastAction: `已导入 ${String(inspect.width)}×${String(inspect.height)}（${inspect.kind_label}）`,
-          });
+          }));
         } catch (error) {
           set({
             imageLoading: false,
@@ -368,10 +519,48 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
       },
 
+      requestImport: (path, options) => {
+        const state = get();
+        const hasLayers =
+          state.layers.length > 0 ||
+          state.appliedLayers.length > 0 ||
+          state.layerHistory.length > 0;
+        if (hasLayers) {
+          set({
+            pendingImport: {
+              action: "import",
+              path,
+              adjusted: options?.adjusted === true,
+            },
+          });
+          return;
+        }
+        void get().importPath(path, options);
+      },
+
+      confirmPendingImport: async () => {
+        const pending = get().pendingImport;
+        if (!pending) return;
+        set({ pendingImport: null });
+        if (pending.action === "clear") {
+          get().clearImage(true);
+          return;
+        }
+        if (pending.path) {
+          await get().importPath(pending.path, {
+            adjusted: pending.adjusted === true,
+          });
+        }
+      },
+
+      cancelPendingImport: () => {
+        set({ pendingImport: null });
+      },
+
       importFromDialog: async () => {
         try {
           const path = await pickImageFile();
-          if (path) await get().importPath(path);
+          if (path) get().requestImport(path);
         } catch (error) {
           set({ task: taskError(null, errorMessage(error)) });
         }
@@ -485,11 +674,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }));
       },
 
-      acceptRandomImage: async () => {
+      acceptRandomImage: () => {
         const pick = get().randomImage.pick;
         if (!pick) return;
         set(() => ({ randomImage: { ...IDLE_RANDOM } }));
-        await get().importPath(pick.path);
+        get().requestImport(pick.path);
       },
 
       openRecolor: async () => {
@@ -600,7 +789,18 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         });
       },
 
-      clearImage: () => {
+      clearImage: (force?: boolean) => {
+        if (!force) {
+          const state = get();
+          const hasLayers =
+            state.layers.length > 0 ||
+            state.appliedLayers.length > 0 ||
+            state.layerHistory.length > 0;
+          if (hasLayers) {
+            set({ pendingImport: { action: "clear", path: null } });
+            return;
+          }
+        }
         if (recolorTimer) {
           clearTimeout(recolorTimer);
           recolorTimer = null;
@@ -622,6 +822,16 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           build: null,
           task: IDLE_TASK,
           lastAction: null,
+          layers: [],
+          appliedLayers: [],
+          layerBasePath: null,
+          layerBaseUrl: null,
+          selectedLayerId: null,
+          layerHistory: [],
+          historyIndex: -1,
+          layerBusy: false,
+          layerError: null,
+          pendingImport: null,
         });
       },
 
@@ -629,6 +839,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const state = get();
         if (!state.imagePath) {
           set({ task: taskError("convert", "请先导入图片") });
+          return;
+        }
+        if (isLayerDirty(state)) {
+          set({
+            task: taskError(
+              "convert",
+              "图层修改尚未应用，请先在图层编辑区点击「确定」",
+            ),
+          });
           return;
         }
         if (state.kind === "auto" && state.inspect?.needs_user_choice) {
@@ -851,6 +1070,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           set({ task: taskError("build", "请先导入图片") });
           return;
         }
+        if (isLayerDirty(state)) {
+          set({
+            task: taskError(
+              "build",
+              "图层修改尚未应用，请先在图层编辑区点击「确定」",
+            ),
+          });
+          return;
+        }
         if (!state.pack.outputDir) {
           set({ task: taskError("build", "请先选择资源包输出目录") });
           return;
@@ -929,6 +1157,289 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         } catch (error) {
           set({ lastAction: `无法打开文件管理器：${errorMessage(error)}` });
         }
+      },
+
+      /* ----------------------------- 图层编辑 ----------------------------- */
+
+      addLayerFromDialog: async () => {
+        try {
+          const path = await pickImageFile();
+          if (path) await get().addLayerPath(path);
+        } catch (error) {
+          set({ layerError: `添加图层失败：${errorMessage(error)}` });
+        }
+      },
+
+      addLayerPath: async (path: string) => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ layerError: "请先导入一张 2:1 的 360° 全景图" });
+          return;
+        }
+        const panorama =
+          state.kind === "equirectangular" || state.inspect?.kind === "equirectangular";
+        if (!panorama) {
+          set({ layerError: "图层仅支持 360° 全景图（2:1），请先切换图片类型" });
+          return;
+        }
+        if (state.layers.length >= MAX_LAYERS) {
+          set({ layerError: `最多只能添加 ${String(MAX_LAYERS)} 个图层` });
+          return;
+        }
+        if (!isSupportedImagePath(path)) {
+          set({ layerError: "不支持的图层图片格式（支持 PNG / JPG / JPEG / WebP）" });
+          return;
+        }
+        try {
+          await allowAssetPath(path);
+          const inspect = await requestResult<InspectInfo>("inspect_image", { path });
+          const imageUrl = await toAssetUrl(path);
+          const name = path.split(/[\\/]/).pop() ?? "图层";
+          const layer: LayerSpec = {
+            id: createTaskId("layer"),
+            name,
+            path,
+            imageUrl,
+            aspect: inspect.width / Math.max(1, inspect.height),
+            visible: true,
+            opacity: 1,
+            blend: "normal",
+            lon: 180,
+            lat: 0,
+            widthDeg: 60,
+            rotation: 0,
+            flipH: false,
+            flipV: false,
+            edge: { ...DEFAULT_LAYER_EDGE },
+          };
+          set((current) => {
+            const layers = [...current.layers, layer];
+            const history = appendHistory(
+              { ...current, layers, selectedLayerId: layer.id },
+              `添加图层：${name}`,
+            );
+            return {
+              layers,
+              selectedLayerId: layer.id,
+              layerError: null,
+              ...history,
+              lastAction: `已添加图层：${name}`,
+            };
+          });
+        } catch (error) {
+          set({ layerError: `添加图层失败：${errorMessage(error)}` });
+        }
+      },
+
+      removeLayer: (id) => {
+        set((state) => {
+          const target = state.layers.find((item) => item.id === id);
+          if (!target) return state;
+          const layers = state.layers.filter((item) => item.id !== id);
+          const selectedLayerId =
+            state.selectedLayerId === id
+              ? (layers[layers.length - 1]?.id ?? null)
+              : state.selectedLayerId;
+          const history = appendHistory(
+            { ...state, layers, selectedLayerId },
+            `删除图层：${target.name}`,
+          );
+          return {
+            layers,
+            selectedLayerId,
+            ...history,
+            lastAction: `已删除图层：${target.name}`,
+          };
+        });
+      },
+
+      updateLayer: (id, patch) => {
+        set((state) => ({
+          layers: state.layers.map((layer) =>
+            layer.id === id ? { ...layer, ...patch } : layer,
+          ),
+        }));
+      },
+
+      updateLayerEdge: (id, patch) => {
+        set((state) => ({
+          layers: state.layers.map((layer) =>
+            layer.id === id ? { ...layer, edge: { ...layer.edge, ...patch } } : layer,
+          ),
+        }));
+      },
+
+      commitLayerChange: (label) => {
+        set((state) => ({
+          ...appendHistory(state, label),
+          layerError: null,
+        }));
+      },
+
+      selectLayer: (id) => {
+        set({ selectedLayerId: id });
+      },
+
+      moveLayerOrder: (id, direction) => {
+        set((state) => {
+          const index = state.layers.findIndex((item) => item.id === id);
+          const target = index + direction;
+          if (index < 0 || target < 0 || target >= state.layers.length) return state;
+          const layers = [...state.layers];
+          const [moved] = layers.splice(index, 1);
+          if (!moved) return state;
+          layers.splice(target, 0, moved);
+          return {
+            layers,
+            ...appendHistory({ ...state, layers }, `调整图层顺序：${moved.name}`),
+          };
+        });
+      },
+
+      reorderLayer: (draggedId, beforeId) => {
+        set((state) => {
+          const dragged = state.layers.find((item) => item.id === draggedId);
+          if (!dragged || draggedId === beforeId) return state;
+          const rest = state.layers.filter((item) => item.id !== draggedId);
+          const insertAt = beforeId
+            ? rest.findIndex((item) => item.id === beforeId)
+            : -1;
+          if (insertAt >= 0) {
+            rest.splice(insertAt, 0, dragged);
+          } else {
+            rest.push(dragged);
+          }
+          return {
+            layers: rest,
+            ...appendHistory({ ...state, layers: rest }, `调整图层顺序：${dragged.name}`),
+          };
+        });
+      },
+
+      jumpHistory: (index) => {
+        set((state) => {
+          const entry = state.layerHistory[index];
+          if (!entry) return state;
+          return {
+            layers: cloneLayers(entry.layers),
+            selectedLayerId: entry.selectedId,
+            historyIndex: index,
+            layerError: null,
+          };
+        });
+      },
+
+      undoHistory: () => {
+        const { historyIndex } = get();
+        if (historyIndex > 0) get().jumpHistory(historyIndex - 1);
+      },
+
+      redoHistory: () => {
+        const state = get();
+        if (state.historyIndex < state.layerHistory.length - 1) {
+          state.jumpHistory(state.historyIndex + 1);
+        }
+      },
+
+      applyLayers: async () => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ layerError: "请先导入图片" });
+          return;
+        }
+        if (!state.layerBasePath) {
+          set({ layerError: "图层底图尚未就绪" });
+          return;
+        }
+        if (!state.workDir) {
+          set({ layerError: "工作目录尚未就绪，请稍后重试" });
+          return;
+        }
+        if (state.layerBusy) return;
+
+        const taskId = createTaskId("layers");
+        set({
+          layerBusy: true,
+          layerError: null,
+          task: runningTask("layers", taskId, "正在合成图层并生成天空…"),
+        });
+        try {
+          let resultPath = state.layerBasePath;
+          if (state.layers.length > 0) {
+            const composed = await requestResult<ComposeLayersInfo>(
+              "layers_compose",
+              {
+                base: state.layerBasePath,
+                output_dir: state.workDir,
+                layers: state.layers.map(toLayerPayload),
+              },
+              { taskId },
+            );
+            await allowAssetPath(composed.path);
+            resultPath = composed.path;
+          }
+
+          await get().importPath(resultPath, { adjusted: true, keepLayers: true });
+          if (get().imagePath !== resultPath) {
+            throw new Error("合成结果导入失败");
+          }
+
+          set((current) => {
+            const appliedLayers = cloneLayers(current.layers);
+            const history = appendHistory(current, "已生成天空", true);
+            return {
+              appliedLayers,
+              layerBusy: false,
+              layerError: null,
+              ...history,
+              lastAction: "图层已应用，正在生成天空预览…",
+            };
+          });
+          await get().convertImage();
+        } catch (error) {
+          set({
+            layerBusy: false,
+            layerError: `图层合成失败：${errorMessage(error)}`,
+            task: taskError("layers", `图层合成失败：${errorMessage(error)}`),
+          });
+        }
+      },
+
+      discardDraft: () => {
+        set((state) => {
+          for (let index = state.historyIndex; index >= 0; index -= 1) {
+            const entry = state.layerHistory[index];
+            if (entry?.applied) {
+              return {
+                layers: cloneLayers(entry.layers),
+                selectedLayerId: entry.selectedId,
+                historyIndex: index,
+                layerError: null,
+                lastAction: "已放弃未应用的图层修改",
+              };
+            }
+          }
+          const base = state.layerHistory[0];
+          if (base) {
+            return {
+              layers: [],
+              selectedLayerId: null,
+              historyIndex: 0,
+              layerError: null,
+              lastAction: "已还原到原始画面",
+            };
+          }
+          return {
+            layers: cloneLayers(state.appliedLayers),
+            selectedLayerId: null,
+            layerError: null,
+            lastAction: "已放弃未应用的图层修改",
+          };
+        });
+      },
+
+      clearLayerError: () => {
+        set({ layerError: null });
       },
 
       setKind: (kind) => set({ kind }),

@@ -5,6 +5,8 @@ export type DockZone = "left" | "right" | "floating";
 export type PanelCardId =
   | "import"
   | "image-settings"
+  | "layers"
+  | "history"
   | "sky"
   | "seam"
   | "pack"
@@ -57,6 +59,24 @@ export const DEFAULT_CARD_CONFIG: Record<PanelCardId, DockCardState> = {
     floatingRect: { x: 110, y: 140, width: 300, height: 260 },
     zIndex: 41,
   },
+  layers: {
+    id: "layers",
+    zone: "left",
+    order: 2,
+    lastDockedZone: "left",
+    collapsed: false,
+    floatingRect: { x: 140, y: 184, width: 320, height: 360 },
+    zIndex: 42,
+  },
+  history: {
+    id: "history",
+    zone: "left",
+    order: 3,
+    lastDockedZone: "left",
+    collapsed: false,
+    floatingRect: { x: 170, y: 228, width: 300, height: 300 },
+    zIndex: 43,
+  },
   sky: {
     id: "sky",
     zone: "right",
@@ -64,7 +84,7 @@ export const DEFAULT_CARD_CONFIG: Record<PanelCardId, DockCardState> = {
     lastDockedZone: "right",
     collapsed: false,
     floatingRect: { x: 520, y: 96, width: 320, height: 340 },
-    zIndex: 42,
+    zIndex: 44,
   },
   seam: {
     id: "seam",
@@ -73,7 +93,7 @@ export const DEFAULT_CARD_CONFIG: Record<PanelCardId, DockCardState> = {
     lastDockedZone: "right",
     collapsed: true,
     floatingRect: { x: 550, y: 136, width: 320, height: 300 },
-    zIndex: 43,
+    zIndex: 45,
   },
   pack: {
     id: "pack",
@@ -82,7 +102,7 @@ export const DEFAULT_CARD_CONFIG: Record<PanelCardId, DockCardState> = {
     lastDockedZone: "right",
     collapsed: false,
     floatingRect: { x: 580, y: 176, width: 320, height: 340 },
-    zIndex: 44,
+    zIndex: 46,
   },
   export: {
     id: "export",
@@ -91,7 +111,7 @@ export const DEFAULT_CARD_CONFIG: Record<PanelCardId, DockCardState> = {
     lastDockedZone: "right",
     collapsed: false,
     floatingRect: { x: 610, y: 216, width: 320, height: 360 },
-    zIndex: 45,
+    zIndex: 47,
   },
 };
 

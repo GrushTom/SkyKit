@@ -1,0 +1,310 @@
+"""图层合成：把带 alpha 的元素图层合成到 2:1 等距柱状全景底图上。
+
+设计约束（见 issue #1 与实施计划）：
+
+- 只在合成阶段处理图层，输出仍是一张等距柱状全景图，之后继续沿用
+  ``optifine_converter`` 的既有切面/导出流程，不改导出结构；
+- 坐标统一在等距柱状域：``x`` 为经度（0–360°，环绕），``y`` 为纬度
+  （90° 天顶 → −90° 天底），2:1 底图横纵角分辨率相同（360/W == 180/H）；
+- 图层边缘处理顺序固定：去白边 → 内描边 → 内缩/羽化 → 边缘加深；
+- 混合模式仅支持 normal / multiply / screen / overlay。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Sequence
+
+import numpy as np
+from PIL import Image, ImageFilter, ImageOps
+
+#: 允许的混合模式（顺序即前端下拉框顺序）。
+BLEND_MODES: tuple[str, ...] = ("normal", "multiply", "screen", "overlay")
+
+#: 单张底图最多允许的图层数量。
+MAX_LAYERS = 12
+
+#: 图层边缘处理的取值范围（与协议层校验保持一致）。
+STROKE_MAX_PX = 16.0
+ERODE_MAX_PX = 8.0
+BLUR_MAX_PX = 12.0
+#: 边缘加深使用的向内带宽度（像素）。
+DARKEN_BAND_PX = 8
+
+#: 全透明判定阈值与不透明判定阈值（0–255）。
+_ALPHA_OPAQUE = 250
+_ALPHA_SOLID = 128
+
+#: 去白边时向内部颜色扩散的最大迭代次数（约等于扩散半径像素）。
+_DECONTAMINATE_ITERATIONS = 24
+
+_HEX_RE = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+ProgressCallback = Callable[[float, str], None]
+
+
+@dataclass(frozen=True)
+class LayerEdge:
+    """图层边缘处理参数。"""
+
+    stroke_px: float = 0.0
+    stroke_color: str = "#000000"
+    erode_px: float = 0.0
+    blur_px: float = 0.0
+    decontaminate: bool = True
+    darken: float = 0.0
+
+
+@dataclass(frozen=True)
+class LayerSpec:
+    """一个元素图层的完整描述（坐标均为等距柱状角度）。"""
+
+    path: str
+    name: str = ""
+    visible: bool = True
+    opacity: float = 1.0
+    blend: str = "normal"
+    lon: float = 180.0
+    lat: float = 0.0
+    width_deg: float = 90.0
+    rotation: float = 0.0
+    flip_h: bool = False
+    flip_v: bool = False
+    edge: LayerEdge = field(default_factory=LayerEdge)
+
+
+def parse_color(text: str) -> tuple[int, int, int]:
+    """把 ``#RRGGBB`` / ``RRGGBB`` / ``#RGB`` 解析为 (r, g, b)。"""
+    match = _HEX_RE.match(str(text).strip())
+    if not match:
+        raise ValueError(f"无效颜色：{text}")
+    digits = match.group(1)
+    if len(digits) == 3:
+        digits = "".join(ch * 2 for ch in digits)
+    return tuple(int(digits[i : i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+
+
+# --------------------------------------------------------------------------- #
+# numpy 工具
+# --------------------------------------------------------------------------- #
+def _shift(array: np.ndarray, dy: int, dx: int) -> np.ndarray:
+    """平移数组（不环绕，越界补 0）。"""
+    out = np.zeros_like(array)
+    height, width = array.shape[:2]
+    src_y0, src_y1 = max(0, dy), height + min(0, dy)
+    src_x0, src_x1 = max(0, dx), width + min(0, dx)
+    dst_y0, dst_y1 = max(0, -dy), height + min(0, -dy)
+    dst_x0, dst_x1 = max(0, -dx), width + min(0, -dx)
+    if src_y1 > src_y0 and src_x1 > src_x0:
+        out[dst_y0:dst_y1, dst_x0:dst_x1] = array[src_y0:src_y1, src_x0:src_x1]
+    return out
+
+
+_NEIGHBORS = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
+
+
+# --------------------------------------------------------------------------- #
+# 边缘处理
+# --------------------------------------------------------------------------- #
+def _decontaminate(rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """去白边：用邻近不透明像素的颜色替换半透明边缘的 RGB。
+
+    贴纸/抠图素材的半透明边缘常残留白色或黑色底，直接合成会在边缘出现亮边；
+    这里只改 RGB，不改 alpha，从完全不透明的像素向内逐圈扩散颜色。
+    """
+    opaque = alpha >= _ALPHA_OPAQUE
+    if not opaque.any() or opaque.all():
+        return rgb
+    known = opaque.copy()
+    colors = rgb.astype(np.float32)
+    out = colors.copy()
+    for _ in range(_DECONTAMINATE_ITERATIONS):
+        if known.all():
+            break
+        acc = np.zeros_like(colors)
+        cnt = np.zeros(alpha.shape, dtype=np.float32)
+        for dy, dx in _NEIGHBORS:
+            neighbor_known = _shift(known, dy, dx)
+            neighbor_colors = _shift(colors, dy, dx)
+            acc += neighbor_colors * neighbor_known[..., None]
+            cnt += neighbor_known
+        fill = (~known) & (cnt > 0)
+        if not fill.any():
+            break
+        out[fill] = acc[fill] / cnt[fill][:, None]
+        colors = out
+        known = known | fill
+    out[opaque] = rgb[opaque]
+    return np.clip(np.rint(out), 0, 255).astype(np.uint8)
+
+
+def _erode_binary(mask: Image.Image, radius: int) -> Image.Image:
+    """对二值蒙版做 radius 像素的腐蚀（逐次 3×3 最小值滤波）。"""
+    result = mask
+    for _ in range(max(0, int(radius))):
+        result = result.filter(ImageFilter.MinFilter(3))
+    return result
+
+
+def apply_edge(rgba: Image.Image, edge: LayerEdge) -> Image.Image:
+    """按参数处理图层边缘：去白边 → 内描边 → 内缩/羽化 → 边缘加深。"""
+    arr = np.asarray(rgba.convert("RGBA"), dtype=np.uint8).copy()
+    rgb = arr[..., :3]
+    alpha = arr[..., 3]
+
+    if edge.decontaminate:
+        rgb = _decontaminate(rgb, alpha)
+
+    stroke_px = int(round(max(0.0, min(STROKE_MAX_PX, float(edge.stroke_px)))))
+    if stroke_px > 0:
+        solid = Image.fromarray((alpha >= _ALPHA_SOLID).astype(np.uint8) * 255, "L")
+        eroded = _erode_binary(solid, stroke_px)
+        ring = (np.asarray(solid) > 0) & (np.asarray(eroded) == 0)
+        if ring.any():
+            rgb[ring] = np.asarray(parse_color(edge.stroke_color), dtype=np.uint8)
+
+    erode_px = int(round(max(0.0, min(ERODE_MAX_PX, float(edge.erode_px)))))
+    if erode_px > 0:
+        alpha_img = Image.fromarray(alpha, "L").filter(ImageFilter.MinFilter(2 * erode_px + 1))
+        alpha = np.asarray(alpha_img, dtype=np.uint8)
+
+    blur_px = float(max(0.0, min(BLUR_MAX_PX, float(edge.blur_px))))
+    if blur_px > 0:
+        blurred = (
+            Image.fromarray(np.dstack([rgb, alpha]), "RGBA")
+            .filter(ImageFilter.GaussianBlur(radius=blur_px))
+        )
+        arr2 = np.asarray(blurred, dtype=np.uint8)
+        rgb = arr2[..., :3].copy()
+        alpha = arr2[..., 3].copy()
+
+    darken = float(np.clip(edge.darken, 0.0, 1.0))
+    if darken > 0:
+        mask = Image.fromarray((alpha > 0).astype(np.uint8) * 255, "L")
+        inner = _erode_binary(mask, DARKEN_BAND_PX)
+        band = (np.asarray(mask) > 0) & (np.asarray(inner) == 0)
+        if band.any():
+            factor = 1.0 - 0.5 * darken
+            rgb = rgb.copy()
+            rgb[band] = np.clip(np.rint(rgb[band].astype(np.float32) * factor), 0, 255).astype(np.uint8)
+
+    return Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8), "RGBA")
+
+
+# --------------------------------------------------------------------------- #
+# 混合与合成
+# --------------------------------------------------------------------------- #
+def _blend_pixels(base: np.ndarray, top: np.ndarray, mode: str) -> np.ndarray:
+    """对 0–1 浮点 RGB 数组应用混合模式（不含 alpha 加权）。"""
+    if mode == "normal":
+        return top
+    if mode == "multiply":
+        return base * top
+    if mode == "screen":
+        return 1.0 - (1.0 - base) * (1.0 - top)
+    if mode == "overlay":
+        return np.where(base <= 0.5, 2.0 * base * top, 1.0 - 2.0 * (1.0 - base) * (1.0 - top))
+    raise ValueError(f"不支持的混合模式：{mode}")
+
+
+def _load_layer(path: str) -> Image.Image:
+    target = Path(path)
+    if not target.is_file():
+        raise FileNotFoundError(f"找不到图层图片：{path}")
+    with Image.open(target) as handle:
+        handle.load()
+        oriented = ImageOps.exif_transpose(handle)
+        return oriented.convert("RGBA")
+
+
+def _render_layer(spec: LayerSpec) -> Image.Image:
+    """读取图层 → 翻转 → 边缘处理 → 缩放到目标角宽度 → 旋转。"""
+    image = _load_layer(spec.path)
+    if spec.flip_h:
+        image = ImageOps.mirror(image)
+    if spec.flip_v:
+        image = ImageOps.flip(image)
+    image = apply_edge(image, spec.edge)
+    return image
+
+
+def compose_equirect_layers(
+    base: Image.Image,
+    layers: Sequence[LayerSpec],
+    *,
+    progress: ProgressCallback | None = None,
+) -> Image.Image:
+    """把图层按顺序（先底后顶）合成到 2:1 全景底图上，返回新的 RGB 图片。
+
+    ``progress`` 回调参数为 0–1 的完成度与中文说明。
+    """
+    canvas = base.convert("RGB")
+    width, height = canvas.size
+    if height <= 0 or abs(width / height - 2.0) > 0.06:
+        raise ValueError("图层合成仅支持 2:1 的 360° 全景图")
+    if len(layers) > MAX_LAYERS:
+        raise ValueError(f"图层数量不能超过 {MAX_LAYERS} 个")
+
+    total = max(1, len(layers))
+    for index, spec in enumerate(layers):
+        if not spec.visible:
+            continue
+        if spec.blend not in BLEND_MODES:
+            raise ValueError(f"不支持的混合模式：{spec.blend}")
+        if progress:
+            progress(
+                0.05 + 0.9 * index / total,
+                f"正在合成图层 {index + 1}/{len(layers)}：{spec.name or Path(spec.path).name}",
+            )
+        image = _render_layer(spec)
+        target_w = max(1, int(round(width * float(spec.width_deg) / 360.0)))
+        target_h = max(1, int(round(target_w * image.height / image.width)))
+        if (target_w, target_h) != image.size:
+            image = image.resize((target_w, target_h), Image.LANCZOS)
+        rotation = float(spec.rotation) % 360.0
+        if abs(rotation) > 0.01:
+            image = image.rotate(-rotation, resample=Image.BICUBIC, expand=True)
+
+        # 图层在等距柱状域中的中心像素坐标
+        center_x = ((float(spec.lon) % 360.0) / 360.0) * width
+        center_y = ((90.0 - float(np.clip(spec.lat, -90.0, 90.0))) / 180.0) * height
+        left = center_x - image.width / 2.0
+        top = center_y - image.height / 2.0
+
+        overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        for shift in (-width, 0, width):
+            overlay.paste(image, (int(round(left + shift)), int(round(top))), image)
+        bbox = overlay.getchannel("A").getbbox()
+        if bbox is None:
+            continue
+
+        base_crop = np.asarray(canvas.crop(bbox), dtype=np.float32) / 255.0
+        over_crop = np.asarray(overlay.crop(bbox), dtype=np.float32) / 255.0
+        alpha = over_crop[..., 3:4] * float(np.clip(spec.opacity, 0.0, 1.0))
+        blended = _blend_pixels(base_crop, over_crop[..., :3], spec.blend)
+        out = base_crop * (1.0 - alpha) + blended * alpha
+        canvas.paste(
+            Image.fromarray(np.clip(np.rint(out * 255.0), 0, 255).astype(np.uint8), "RGB"),
+            bbox[:2],
+        )
+
+    if progress:
+        progress(1.0, "图层合成完成")
+    return canvas
+
+
+__all__ = [
+    "BLEND_MODES",
+    "BLUR_MAX_PX",
+    "DARKEN_BAND_PX",
+    "ERODE_MAX_PX",
+    "MAX_LAYERS",
+    "STROKE_MAX_PX",
+    "LayerEdge",
+    "LayerSpec",
+    "apply_edge",
+    "compose_equirect_layers",
+    "parse_color",
+]

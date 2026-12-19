@@ -168,7 +168,7 @@ export function RandomImageDialog(): React.JSX.Element {
             </Button>
             <Button
               onClick={() => {
-                void acceptRandomImage();
+                acceptRandomImage();
               }}
               disabled={loading || !pick}
             >

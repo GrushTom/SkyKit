@@ -25,7 +25,7 @@ const cardTarget = (id: string): string[] => [
  * - `[data-tour="viewport"]` 中央预览卡片
  * - `[data-tour="statusbar"]` 底部状态栏
  * - `[data-dock-zone="left"|"right"]` 左右停靠槽
- * - `[data-dock-card="id"]` / `[data-floating-card="id"]` 六张功能卡片
+ * - `[data-dock-card="id"]` / `[data-floating-card="id"]` 功能卡片
  */
 export const TOUR_STEPS: TourStep[] = [
   {
@@ -74,6 +74,13 @@ export const TOUR_STEPS: TourStep[] = [
     title: "图片设置",
     body: "先确认图片类型（自动检测 / 全景 / 立方体贴图），再选单面分辨率。卡片底部会实时算出六面拼起来的总图尺寸，类型选错会导致转换失败。",
     targets: cardTarget("image-settings"),
+    placement: "auto",
+  },
+  {
+    id: "layers",
+    title: "图层与历史记录",
+    body: "针对 2:1 全景图，可在「图层」卡片添加透明 PNG 图层，再切到预览区「图层」视图拖动、四角缩放、顶部旋转。每次操作都会记入「历史记录」，可随时回溯；满意后点「确定」才会合成并重新生成天空。",
+    targets: [...cardTarget("layers"), "[data-tour=\"layer-view\"]"],
     placement: "auto",
   },
   {

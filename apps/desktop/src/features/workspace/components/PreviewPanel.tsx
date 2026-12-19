@@ -1,4 +1,4 @@
-import { Box, ImageIcon, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { Box, ImageIcon, Layers, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,9 +13,10 @@ import {
 
 import { useWorkspaceStore } from "../store";
 import { faceLabel, FACE_ORDER } from "../types";
+import { LayerEditorCanvas } from "./LayerEditorCanvas";
 import { SkyPreviewCanvas } from "./SkyPreviewCanvas";
 
-type ViewMode = "3d" | "2d";
+type ViewMode = "3d" | "2d" | "layers";
 
 const BACKGROUND_OPTIONS: ReadonlyArray<{ value: SkyBackground; label: string }> = [
   { value: "checker", label: "棋盘格" },
@@ -26,6 +27,7 @@ const BACKGROUND_OPTIONS: ReadonlyArray<{ value: SkyBackground; label: string }>
 export function PreviewPanel(): React.JSX.Element {
   const imagePath = useWorkspaceStore((state) => state.imagePath);
   const imageUrl = useWorkspaceStore((state) => state.imageUrl);
+  const kind = useWorkspaceStore((state) => state.kind);
   const inspect = useWorkspaceStore((state) => state.inspect);
   const convert = useWorkspaceStore((state) => state.convert);
   const skyUrl = useWorkspaceStore((state) => state.skyUrl);
@@ -62,8 +64,12 @@ export function PreviewPanel(): React.JSX.Element {
   );
 
   const canUse3d = Boolean(convert && Object.keys(faceUrls).length > 0);
-  /** 没有转换结果时 3D 视图没有意义，自动退回 2D 源图。 */
-  const effectiveView: ViewMode = canUse3d ? viewMode : "2d";
+  const panorama = kind === "equirectangular" || inspect?.kind === "equirectangular";
+  const canUseSheet = Boolean(convert?.sky_path);
+  const canUseLayers = Boolean(imagePath) && (panorama || canUseSheet);
+  /** 没有转换结果时 3D 视图没有意义，自动退回 2D 源图；2:1 全景或已生成六面图时可进入图层编辑。 */
+  const effectiveView: ViewMode =
+    viewMode === "layers" && canUseLayers ? "layers" : canUse3d && viewMode === "3d" ? "3d" : "2d";
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-canvas">
@@ -95,6 +101,27 @@ export function PreviewPanel(): React.JSX.Element {
             >
               <ImageIcon className="size-3" aria-hidden="true" />
               2D 贴图
+            </Button>
+            <Button
+              size="sm"
+              variant={effectiveView === "layers" ? "secondary" : "ghost"}
+              aria-pressed={effectiveView === "layers"}
+              disabled={!canUseLayers}
+              className="h-6 px-2 text-[11px]"
+              data-tour="layer-view"
+              title={
+                canUseLayers
+                  ? panorama
+                    ? "图层编辑器（2:1 全景 / 六面图整图 3:2）"
+                    : "图层编辑器（六面图整图 3:2）"
+                  : "导入 360° 全景图（2:1），或生成六面图后即可编辑图层"
+              }
+              onClick={() => {
+                setViewMode("layers");
+              }}
+            >
+              <Layers className="size-3" aria-hidden="true" />
+              图层
             </Button>
           </div>
           {effectiveView === "3d" ? (
@@ -135,6 +162,8 @@ export function PreviewPanel(): React.JSX.Element {
               把图片拖入窗口任意位置，或点击工具栏「导入图片」。支持 2:1 全景图、3:2 立方体贴图模板与普通图片。
             </p>
           </div>
+        ) : effectiveView === "layers" && canUseLayers ? (
+          <LayerEditorCanvas />
         ) : effectiveView === "3d" && canUse3d ? (
           <div className="relative min-h-0 flex-1">
             <SkyPreviewCanvas

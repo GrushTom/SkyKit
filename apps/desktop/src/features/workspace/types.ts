@@ -27,10 +27,24 @@ export type FaceSize = (typeof FACE_SIZES)[number];
 export interface McVersionOption {
   version: string;
   packFormat: number;
+  /** 资源包格式次版本（Minecraft 1.21.9+ 起才有，例如 26.3 = 97.1） */
+  packFormatMinor?: number;
 }
 
 /** 镜像 Python `MC_VERSIONS`（1.8.9 使用 mcpatcher 旧布局，pack_format=1）。 */
 export const MC_VERSIONS: readonly McVersionOption[] = [
+  { version: "26.3", packFormat: 97, packFormatMinor: 1 },
+  { version: "26.2", packFormat: 88 },
+  { version: "26.1.2", packFormat: 84 },
+  { version: "26.1.1", packFormat: 84 },
+  { version: "26.1", packFormat: 84 },
+  { version: "1.21.11", packFormat: 75 },
+  { version: "1.21.10", packFormat: 69 },
+  { version: "1.21.9", packFormat: 69 },
+  { version: "1.21.8", packFormat: 64 },
+  { version: "1.21.7", packFormat: 64 },
+  { version: "1.21.6", packFormat: 63 },
+  { version: "1.21.5", packFormat: 55 },
   { version: "1.21.4", packFormat: 46 },
   { version: "1.21.3", packFormat: 42 },
   { version: "1.21.1", packFormat: 34 },
@@ -107,6 +121,10 @@ export interface PackPlanInfo {
   pack_dir: string;
   zip_path: string;
   pack_format: number;
+  /** 资源包格式次版本（1.21.9+ 才有） */
+  pack_format_minor?: number;
+  /** 后端给出的可读格式文本，例如 "15" 或 "97.1" */
+  pack_format_text?: string;
   face_size: number;
   texture_width: number;
   texture_height: number;
@@ -121,6 +139,10 @@ export interface PackBuildInfo {
   pack_dir: string;
   zip_path: string;
   pack_format: number;
+  /** 资源包格式次版本（1.21.9+ 才有） */
+  pack_format_minor?: number;
+  /** 后端给出的可读格式文本，例如 "15" 或 "97.1" */
+  pack_format_text?: string;
   face_size: number;
   layout: string;
   layout_label: string;
@@ -170,7 +192,7 @@ export const DEFAULT_PACK: PackSettingsState = {
   exportSkyPng: true,
 };
 
-export type TaskKind = "convert" | "build" | "adjust" | "export" | "recolor";
+export type TaskKind = "convert" | "build" | "adjust" | "export" | "recolor" | "layers";
 export type TaskStatus = "idle" | "running" | "success" | "error";
 
 export interface TaskState {
@@ -216,6 +238,15 @@ export function packFormatFor(version: string): number {
   return (
     MC_VERSIONS.find((item) => item.version === version)?.packFormat ?? 15
   );
+}
+
+/** 按版本取可读格式文本（``15`` / ``97.1``），镜像 Python `pack_format_label`。 */
+export function packFormatLabelFor(version: string): string {
+  const option = MC_VERSIONS.find((item) => item.version === version);
+  if (!option) return "15";
+  return option.packFormatMinor
+    ? `${String(option.packFormat)}.${String(option.packFormatMinor)}`
+    : String(option.packFormat);
 }
 
 export function isSupportedImagePath(path: string): boolean {
@@ -385,4 +416,145 @@ export interface RecolorInfo {
   height: number;
   bytes: number;
   changed: boolean;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 图层（Layer）                                                               */
+/* -------------------------------------------------------------------------- */
+
+/** 图层编辑底图空间：2:1 等距柱状全景，或生成后的 3:2 六面图整图。 */
+export type LayerSpaceValue = "panorama" | "sheet";
+
+/** 图层混合模式：镜像 Python `core.layers.BLEND_MODES`。 */
+export type LayerBlendValue = "normal" | "multiply" | "screen" | "overlay";
+
+export const LAYER_BLEND_MODES: readonly { value: LayerBlendValue; label: string }[] = [
+  { value: "normal", label: "正常" },
+  { value: "multiply", label: "正片叠底" },
+  { value: "screen", label: "滤色" },
+  { value: "overlay", label: "叠加" },
+];
+
+/** 单个底图最多图层数：镜像 Python `core.layers.MAX_LAYERS`。 */
+export const MAX_LAYERS = 12;
+
+/** 图层边缘处理参数：镜像 Python `core.layers.LayerEdge`。 */
+export interface LayerEdgeSettings {
+  /** 内描边宽度（0–16 px）。 */
+  strokePx: number;
+  /** 内描边颜色（#RRGGBB）。 */
+  strokeColor: string;
+  /** 内缩（0–8 px）。 */
+  erodePx: number;
+  /** 高斯羽化半径（0–12 px）。 */
+  blurPx: number;
+  /** 去白边（半透明边缘颜色向内扩散）。 */
+  decontaminate: boolean;
+  /** 边缘加深强度（0–1）。 */
+  darken: number;
+}
+
+export const DEFAULT_LAYER_EDGE: LayerEdgeSettings = {
+  strokePx: 0,
+  strokeColor: "#000000",
+  erodePx: 0,
+  blurPx: 0,
+  decontaminate: true,
+  darken: 0,
+};
+
+/** 前端图层草稿（含仅用于画布渲染的字段，发送后端前会剥离）。 */
+export interface LayerSpec {
+  id: string;
+  name: string;
+  path: string;
+  /** Tauri asset URL，用于画布 DOM 叠层显示。 */
+  imageUrl: string;
+  /** 原图宽高比（宽 / 高）。 */
+  aspect: number;
+  visible: boolean;
+  /** 0–1。 */
+  opacity: number;
+  blend: LayerBlendValue;
+  /** 经度 0–360°。 */
+  lon: number;
+  /** 纬度 −90–90°。 */
+  lat: number;
+  /** 角宽度 1–360°。 */
+  widthDeg: number;
+  /** 屏幕顺时针旋转角（−180–180）。 */
+  rotation: number;
+  flipH: boolean;
+  flipV: boolean;
+  edge: LayerEdgeSettings;
+}
+
+/** 协议方法 layers_compose 请求里的单个图层对象。 */
+export interface LayerPayload {
+  path: string;
+  name: string;
+  visible: boolean;
+  opacity: number;
+  blend: LayerBlendValue;
+  lon: number;
+  lat: number;
+  width_deg: number;
+  rotation: number;
+  flip_h: boolean;
+  flip_v: boolean;
+  edge: {
+    stroke_px: number;
+    stroke_color: string;
+    erode_px: number;
+    blur_px: number;
+    decontaminate: boolean;
+    darken: number;
+  };
+}
+
+/** 镜像 Python `ComposeLayersResult`。 */
+export interface ComposeLayersInfo {
+  path: string;
+  base: string;
+  width: number;
+  height: number;
+  layer_count: number;
+  bytes: number;
+}
+
+/** 图层编辑会话中的一条历史快照（类似 Photoshop / paint.net 的历史记录）。 */
+export interface LayerHistoryEntry {
+  id: string;
+  label: string;
+  /** 毫秒时间戳。 */
+  time: number;
+  layers: LayerSpec[];
+  selectedId: string | null;
+  /** 该快照是否为「已确定生成」的状态。 */
+  applied: boolean;
+}
+
+/** 把前端图层草稿转成 layers_compose 的请求对象（剥离渲染字段）。 */
+export function toLayerPayload(layer: LayerSpec): LayerPayload {
+  return {
+    path: layer.path,
+    name: layer.name,
+    visible: layer.visible,
+    opacity: layer.opacity,
+    blend: layer.blend,
+    lon: layer.lon,
+    lat: layer.lat,
+    width_deg: layer.widthDeg,
+    rotation: layer.rotation,
+    flip_h: layer.flipH,
+    flip_v: layer.flipV,
+    edge: {
+      stroke_px: layer.edge.strokePx,
+      stroke_color: layer.edge.strokeColor,
+      erode_px: layer.edge.erodePx,
+      blur_px: layer.edge.blurPx,
+      decontaminate: layer.edge.decontaminate,
+      darken: layer.edge.darken,
+    },
+  };
 }

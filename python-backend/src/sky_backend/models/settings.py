@@ -183,26 +183,42 @@ class SkyProperties:
 # Minecraft 版本 / pack_format
 # ---------------------------------------------------------------------------
 
-#: (MC 版本, pack_format)，按版本从新到旧排列；末尾单独列出仍被大量使用的 1.8.9
-#: （资源包格式 1，OptiFine 使用 mcpatcher/sky 旧版目录，见 pack_layout_for）。
+#: (MC 版本, 资源包格式主版本, 次版本)，按版本从新到旧排列；末尾单独列出仍被大量
+#: 使用的 1.8.9（资源包格式 1，OptiFine 使用 mcpatcher/sky 旧版目录，见 pack_layout_for）。
 #: 说明：pack_format 不匹配只会让游戏显示"为旧版本/新版本制作"的提示，
 #: OptiFine 读取 sky 目录并不受影响；用户可按自己的版本选择。
-MC_VERSIONS: tuple[tuple[str, int], ...] = (
-    ("1.21.4", 46),
-    ("1.21.3", 42),
-    ("1.21.1", 34),
-    ("1.20.6", 32),
-    ("1.20.4", 22),
-    ("1.20.2", 18),
-    ("1.20.1", 15),
-    ("1.19.4", 13),
-    ("1.19.2", 9),
-    ("1.18.2", 8),
-    ("1.17.1", 7),
-    ("1.16.5", 6),
-    ("1.15.2", 5),
-    ("1.14.4", 4),
-    ("1.8.9", 1),
+#:
+#: 自 Minecraft 1.21.9（资源包格式 65）起，官方把格式拆成「主版本.次版本」，
+#: 并在 pack.mcmeta 中用 min_format / max_format 取代 pack_format（见
+#: MODERN_PACK_FORMAT_SCHEME_MIN 与 pack_builder.build_pack_mcmeta）。
+MC_VERSIONS: tuple[tuple[str, int, int], ...] = (
+    ("26.3", 97, 1),
+    ("26.2", 88, 0),
+    ("26.1.2", 84, 0),
+    ("26.1.1", 84, 0),
+    ("26.1", 84, 0),
+    ("1.21.11", 75, 0),
+    ("1.21.10", 69, 0),
+    ("1.21.9", 69, 0),
+    ("1.21.8", 64, 0),
+    ("1.21.7", 64, 0),
+    ("1.21.6", 63, 0),
+    ("1.21.5", 55, 0),
+    ("1.21.4", 46, 0),
+    ("1.21.3", 42, 0),
+    ("1.21.1", 34, 0),
+    ("1.20.6", 32, 0),
+    ("1.20.4", 22, 0),
+    ("1.20.2", 18, 0),
+    ("1.20.1", 15, 0),
+    ("1.19.4", 13, 0),
+    ("1.19.2", 9, 0),
+    ("1.18.2", 8, 0),
+    ("1.17.1", 7, 0),
+    ("1.16.5", 6, 0),
+    ("1.15.2", 5, 0),
+    ("1.14.4", 4, 0),
+    ("1.8.9", 1, 0),
 )
 
 DEFAULT_MC_VERSION = "1.20.1"
@@ -210,11 +226,24 @@ DEFAULT_PACK_FORMAT = 15
 
 
 def pack_format_for(version: str) -> int:
-    """按 MC 版本查询 pack_format；未知版本返回默认值。"""
-    for name, fmt in MC_VERSIONS:
+    """按 MC 版本查询资源包格式主版本；未知版本返回默认值。"""
+    for name, fmt, _minor in MC_VERSIONS:
         if name == version:
             return fmt
     return DEFAULT_PACK_FORMAT
+
+
+def pack_format_minor_for(version: str) -> int:
+    """按 MC 版本查询资源包格式次版本（1.21.9 起才有，旧版本恒为 0）。"""
+    for name, _fmt, minor in MC_VERSIONS:
+        if name == version:
+            return minor
+    return 0
+
+
+def pack_format_label(major: int, minor: int = 0) -> str:
+    """人类可读的格式文本：``15`` / ``97.1``。"""
+    return f"{int(major)}.{int(minor)}" if minor else str(int(major))
 
 
 # ---------------------------------------------------------------------------
@@ -299,6 +328,8 @@ class PackSettings:
     pack_description: str = DEFAULT_PACK_DESCRIPTION
     mc_version: str = DEFAULT_MC_VERSION
     pack_format: int = DEFAULT_PACK_FORMAT
+    #: 资源包格式次版本（仅 1.21.9+ 存在；旧版本恒为 0）
+    pack_format_minor: int = 0
 
     # 天空参数
     sky: SkyProperties = field(default_factory=SkyProperties)
@@ -323,10 +354,18 @@ class PackSettings:
             issues.append("资源包名称过长（最多 64 个字符）")
         if self.pack_format <= 0:
             issues.append("pack_format 必须为正整数")
+        if self.pack_format_minor < 0:
+            issues.append("pack_format 次版本不能为负数")
         issues.extend(self.sky.validate())
         return issues
 
     def sync_pack_format(self) -> "PackSettings":
         """按 mc_version 自动同步 pack_format（就地修改并返回自身）。"""
         self.pack_format = pack_format_for(self.mc_version)
+        self.pack_format_minor = pack_format_minor_for(self.mc_version)
         return self
+
+    @property
+    def pack_format_text(self) -> str:
+        """人类可读的格式文本，例如 ``15`` 或 ``97.1``。"""
+        return pack_format_label(self.pack_format, self.pack_format_minor)

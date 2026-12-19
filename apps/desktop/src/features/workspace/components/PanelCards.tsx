@@ -5,8 +5,10 @@ import {
   CloudSun,
   Download,
   FolderOpen,
+  History,
   ImageIcon,
   Info,
+  Layers,
   Package,
   RefreshCw,
   Shuffle,
@@ -40,12 +42,13 @@ import {
   formatPercent,
   IMAGE_KINDS,
   MC_VERSIONS,
-  packFormatFor,
+  packFormatLabelFor,
   type FaceSize,
   type ImageKindValue,
 } from "../types";
 
 import type { DockCardMeta } from "./DockCard";
+import { HistoryCardContent, LayersCardContent } from "./LayerCards";
 
 const EDGE_LABELS: Record<string, string> = {
   top: "上边",
@@ -443,7 +446,7 @@ function PackCardContent(): React.JSX.Element {
             <SelectContent>
               {MC_VERSIONS.map((version) => (
                 <SelectItem key={version.version} value={version.version}>
-                  {version.version}（pack_format {version.packFormat}）
+                  {version.version}（pack_format {packFormatLabelFor(version.version)}）
                 </SelectItem>
               ))}
             </SelectContent>
@@ -549,7 +552,7 @@ function ExportCardContent(): React.JSX.Element {
           <div className="flex justify-between gap-2">
             <dt className="text-muted-foreground">目标版本</dt>
             <dd className="font-mono text-foreground">
-              {pack.mcVersion}（format {packFormatFor(pack.mcVersion)}）
+              {pack.mcVersion}（format {packFormatLabelFor(pack.mcVersion)}）
             </dd>
           </div>
           <div className="flex justify-between gap-2">
@@ -598,7 +601,8 @@ function ExportCardContent(): React.JSX.Element {
               {build.zip_only ? build.zip_path : build.pack_dir}
             </p>
             <p className="text-muted-foreground">
-              pack_format {build.pack_format} · {build.layout_label}
+              pack_format {build.pack_format_text ?? build.pack_format} ·{" "}
+              {build.layout_label}
               {build.zip_size > 0 ? ` · ZIP ${formatBytes(build.zip_size)}` : ""}
             </p>
             {build.warnings.length > 0 ? (
@@ -701,6 +705,18 @@ export function usePanelCardRegistry(): Record<PanelCardId, DockCardMeta> {
         title: "图片设置",
         icon: SlidersHorizontal,
         content: <ImageSettingsCardContent />,
+      },
+      layers: {
+        id: "layers",
+        title: "图层",
+        icon: Layers,
+        content: <LayersCardContent />,
+      },
+      history: {
+        id: "history",
+        title: "历史记录",
+        icon: History,
+        content: <HistoryCardContent />,
       },
       sky: {
         id: "sky",

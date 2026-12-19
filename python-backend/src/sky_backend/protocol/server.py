@@ -42,6 +42,7 @@ _METHOD_STAGES = {
     "inspect_image": "inspect",
     "random_image_fetch": "random",
     "recolor_image": "recolor",
+    "layers_compose": "layers",
     "health": "health",
 }
 

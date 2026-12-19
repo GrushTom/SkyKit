@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  AdjustInfo,
+  ComposeLayersInfo,
   ConvertInfo,
   InspectInfo,
   PackPlanInfo,
@@ -133,6 +135,19 @@ function resetStore(): void {
     adjusted: false,
     task: IDLE_TASK,
     lastAction: null,
+    layers: [],
+    appliedLayers: [],
+    layerBasePath: null,
+    layerBaseUrl: null,
+    layerSpace: "panorama",
+    sheetBasePath: null,
+    sheetBaseUrl: null,
+    selectedLayerId: null,
+    layerHistory: [],
+    historyIndex: -1,
+    layerBusy: false,
+    layerError: null,
+    pendingImport: null,
   });
 }
 
@@ -311,7 +326,10 @@ describe("workspace store", () => {
     });
 
     await useWorkspaceStore.getState().openRandomImage();
-    await useWorkspaceStore.getState().acceptRandomImage();
+    useWorkspaceStore.getState().acceptRandomImage();
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
 
     const state = useWorkspaceStore.getState();
     expect(state.randomImage.open).toBe(false);
@@ -461,5 +479,264 @@ describe("workspace store", () => {
     expect(state.imagePath).toBe("C:\\img\\pano.png");
     expect(state.recolor.preview).toBeNull();
     expect(state.adjusted).toBe(false);
+  });
+});
+
+describe("workspace store · layers", () => {
+  const LAYER: ComposeLayersInfo = {
+    path: "C:\\work\\layers\\composed-abc123.png",
+    base: "C:\\img\\pano.png",
+    width: 2048,
+    height: 1024,
+    layer_count: 1,
+    bytes: 8192,
+  };
+
+  async function setupPanorama(): Promise<void> {
+    await useWorkspaceStore.getState().importPath("C:\\img\\pano.png");
+  }
+
+  async function addTestLayer(): Promise<void> {
+    await useWorkspaceStore.getState().addLayerPath("C:\\img\\cloud.png");
+  }
+
+  it("添加图层记录历史并选中新图层；历史从「原始画面」开始", async () => {
+    await setupPanorama();
+    await addTestLayer();
+
+    const state = useWorkspaceStore.getState();
+    expect(state.layers).toHaveLength(1);
+    expect(state.layers[0]).toMatchObject({
+      name: "cloud.png",
+      blend: "normal",
+      lon: 180,
+      lat: 0,
+      widthDeg: 60,
+      visible: true,
+    });
+    expect(state.layers[0]?.aspect).toBe(2);
+    expect(state.selectedLayerId).toBe(state.layers[0]?.id);
+    expect(state.layerHistory.map((entry) => entry.label)).toEqual([
+      "原始画面",
+      "添加图层：cloud.png",
+    ]);
+    expect(state.historyIndex).toBe(1);
+  });
+
+  it("非全景图不允许添加图层", async () => {
+    useWorkspaceStore.setState({
+      imagePath: "C:\\img\\pano.png",
+      kind: "cubemap",
+      inspect: { ...INSPECT, kind: "cubemap", kind_label: "立方体贴图 (3:2)" },
+    });
+    await addTestLayer();
+
+    const state = useWorkspaceStore.getState();
+    expect(state.layers).toHaveLength(0);
+    expect(state.layerError).toContain("图层仅支持 360° 全景图");
+  });
+
+  it("历史回溯与重做恢复图层快照", async () => {
+    await setupPanorama();
+    await addTestLayer();
+    const id = useWorkspaceStore.getState().layers[0]?.id ?? "";
+    useWorkspaceStore.getState().updateLayer(id, { lon: 90 });
+    useWorkspaceStore.getState().commitLayerChange("移动图层");
+
+    expect(useWorkspaceStore.getState().layers[0]?.lon).toBe(90);
+    useWorkspaceStore.getState().undoHistory();
+    expect(useWorkspaceStore.getState().layers[0]?.lon).toBe(180);
+    expect(useWorkspaceStore.getState().historyIndex).toBe(1);
+
+    useWorkspaceStore.getState().redoHistory();
+    expect(useWorkspaceStore.getState().layers[0]?.lon).toBe(90);
+  });
+
+  it("存在未应用修改时拦截转换与打包", async () => {
+    await setupPanorama();
+    await addTestLayer();
+    useWorkspaceStore.getState().updateLayer(
+      useWorkspaceStore.getState().layers[0]?.id ?? "",
+      { opacity: 0.5 },
+    );
+
+    await useWorkspaceStore.getState().convertImage();
+    expect(useWorkspaceStore.getState().task.error).toContain("请先在图层编辑区点击「确定」");
+
+    await useWorkspaceStore.getState().buildPack();
+    expect(useWorkspaceStore.getState().task.error).toContain("请先在图层编辑区点击「确定」");
+    expect(
+      backendMock.requestResult.mock.calls.some(([method]) => method === "convert_image"),
+    ).toBe(false);
+  });
+
+  it("applyLayers 调用 layers_compose、内部导入并刷新转换", async () => {
+    await setupPanorama();
+    await addTestLayer();
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "layers_compose") return Promise.resolve(LAYER);
+      if (method === "inspect_image") return Promise.resolve(INSPECT);
+      if (method === "convert_image") return Promise.resolve(CONVERT);
+      if (method === "plan_pack") return Promise.resolve(PLAN);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+
+    await useWorkspaceStore.getState().applyLayers();
+
+    const composeCall = backendMock.requestResult.mock.calls.find(
+      ([method]) => method === "layers_compose",
+    );
+    expect(composeCall).toBeDefined();
+    expect(composeCall?.[1]).toMatchObject({
+      base: "C:\\img\\pano.png",
+      output_dir: "C:\\work",
+    });
+    const params = composeCall?.[1] as { layers?: Array<Record<string, unknown>> };
+    expect(params.layers?.[0]).toMatchObject({
+      path: "C:\\img\\cloud.png",
+      blend: "normal",
+      lon: 180,
+      lat: 0,
+      width_deg: 60,
+      rotation: 0,
+    });
+
+    const state = useWorkspaceStore.getState();
+    expect(state.imagePath).toBe(LAYER.path);
+    expect(state.layers).toHaveLength(1);
+    expect(state.appliedLayers).toHaveLength(1);
+    expect(state.layerHistory.at(-1)).toMatchObject({ label: "已生成天空", applied: true });
+    expect(state.convert?.texture_width).toBe(3072);
+    expect(state.layerError).toBeNull();
+  });
+
+  it("有图层时 requestImport 挂起并等待用户确认", async () => {
+    await setupPanorama();
+    await addTestLayer();
+    backendMock.requestResult.mockClear();
+
+    useWorkspaceStore.getState().requestImport("C:\\img\\other.png");
+    expect(useWorkspaceStore.getState().pendingImport).toMatchObject({
+      action: "import",
+      path: "C:\\img\\other.png",
+    });
+
+    useWorkspaceStore.getState().cancelPendingImport();
+    expect(useWorkspaceStore.getState().pendingImport).toBeNull();
+    expect(useWorkspaceStore.getState().imagePath).toBe("C:\\img\\pano.png");
+  });
+
+  it("确认后导入新图并清空图层与历史", async () => {
+    await setupPanorama();
+    await addTestLayer();
+
+    useWorkspaceStore.getState().requestImport("C:\\img\\other.png");
+    await useWorkspaceStore.getState().confirmPendingImport();
+
+    const state = useWorkspaceStore.getState();
+    expect(state.imagePath).toBe("C:\\img\\other.png");
+    expect(state.layers).toHaveLength(0);
+    expect(state.layerHistory).toHaveLength(0);
+    expect(state.layerBasePath).toBe("C:\\img\\other.png");
+  });
+
+  it("无图层时 requestImport 直接导入", async () => {
+    await setupPanorama();
+    useWorkspaceStore.getState().requestImport("C:\\img\\other.png");
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(useWorkspaceStore.getState().pendingImport).toBeNull();
+    expect(useWorkspaceStore.getState().imagePath).toBe("C:\\img\\other.png");
+  });
+
+  it("切换到六面图整图前需要先生成六面图", async () => {
+    await setupPanorama();
+    await useWorkspaceStore.getState().setLayerSpace("sheet");
+    const state = useWorkspaceStore.getState();
+    expect(state.layerSpace).toBe("panorama");
+    expect(state.layerError).toContain("六面图整图尚未生成");
+  });
+
+  it("切换到六面图整图会快照生成后的 sky 贴图作为底图", async () => {
+    const ADJUST: AdjustInfo = {
+      source: CONVERT.sky_path ?? "",
+      output: "C:\\work\\layers\\sheet-base.png",
+      width: 3072,
+      height: 2048,
+      mode: "stretch",
+    };
+    await setupPanorama();
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "convert_image") return Promise.resolve(CONVERT);
+      if (method === "plan_pack") return Promise.resolve(PLAN);
+      if (method === "adjust_image") return Promise.resolve(ADJUST);
+      if (method === "inspect_image") return Promise.resolve(INSPECT);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+    await useWorkspaceStore.getState().convertImage();
+
+    await useWorkspaceStore.getState().setLayerSpace("sheet");
+
+    const adjustCall = backendMock.requestResult.mock.calls.find(
+      ([method]) => method === "adjust_image",
+    );
+    expect(adjustCall?.[1]).toMatchObject({
+      path: "C:\\work\\convert\\sky.png",
+      output: "C:\\work\\layers\\sheet-base.png",
+      mode: "stretch",
+      target_width: 3072,
+      target_height: 2048,
+    });
+    const state = useWorkspaceStore.getState();
+    expect(state.layerSpace).toBe("sheet");
+    expect(state.sheetBasePath).toBe(ADJUST.output);
+    expect(state.sheetBaseUrl).toBe(`asset://${ADJUST.output}`);
+    expect(state.layerError).toBeNull();
+  });
+
+  it("整图模式下 applyLayers 以 sheet 快照为底图并用 plain 重新生成六面", async () => {
+    const SHEET_BASE = "C:\\work\\layers\\sheet-base.png";
+    const LAYER_ON_SHEET: ComposeLayersInfo = { ...LAYER, base: SHEET_BASE, width: 3072, height: 2048 };
+    const ADJUST: AdjustInfo = {
+      source: CONVERT.sky_path ?? "",
+      output: SHEET_BASE,
+      width: 3072,
+      height: 2048,
+      mode: "stretch",
+    };
+    await setupPanorama();
+    backendMock.requestResult.mockImplementation((method: string) => {
+      if (method === "inspect_image") return Promise.resolve(INSPECT);
+      if (method === "convert_image") return Promise.resolve(CONVERT);
+      if (method === "plan_pack") return Promise.resolve(PLAN);
+      if (method === "adjust_image") return Promise.resolve(ADJUST);
+      if (method === "layers_compose") return Promise.resolve(LAYER_ON_SHEET);
+      return Promise.reject(new Error(`unexpected method: ${method}`));
+    });
+    await useWorkspaceStore.getState().convertImage();
+    await useWorkspaceStore.getState().setLayerSpace("sheet");
+    await addTestLayer();
+    const layerId = useWorkspaceStore.getState().layers[0]?.id ?? "";
+    useWorkspaceStore.getState().updateLayer(layerId, { opacity: 0.6 });
+    useWorkspaceStore.getState().commitLayerChange("图层不透明度");
+
+    await useWorkspaceStore.getState().applyLayers();
+
+    const composeCall = backendMock.requestResult.mock.calls.find(
+      ([method]) => method === "layers_compose",
+    );
+    expect(composeCall?.[1]).toMatchObject({ base: SHEET_BASE });
+    const convertCalls = backendMock.requestResult.mock.calls.filter(
+      ([method]) => method === "convert_image",
+    );
+    const lastConvert = convertCalls.at(-1)?.[1] as { kind?: string; path?: string };
+    expect(lastConvert).toMatchObject({ kind: "plain", path: LAYER_ON_SHEET.path });
+
+    const state = useWorkspaceStore.getState();
+    expect(state.layerSpace).toBe("sheet");
+    expect(state.sheetBasePath).toBe(SHEET_BASE);
+    expect(state.appliedLayers).toHaveLength(1);
+    expect(state.layerError).toBeNull();
   });
 });

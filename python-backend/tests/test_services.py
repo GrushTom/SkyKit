@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from sky_backend.core.pack_builder import validate_pack_structure
 from sky_backend.errors import BackendError
-from sky_backend.models.settings import FACE_ORDER
+from sky_backend.models.settings import FACE_ORDER, MC_VERSIONS, PackSettings
 from sky_backend.services import (
     build_pack_from_file,
     convert_to_directory,
@@ -158,6 +159,39 @@ def test_build_legacy_1_8_9_zip(tmp_path: Path) -> None:
     assert "assets/minecraft/optifine/sky/world0/sky0.png" not in names
     assert "source=./sky1.png" in properties
     assert mcmeta["pack"]["pack_format"] == 1
+
+
+def test_build_latest_26_3_uses_min_max_format(tmp_path: Path) -> None:
+    """1.21.9+（资源包格式 >= 65）改用 min_format / max_format。"""
+    source = helpers.write_equirect(tmp_path / "in.png")
+    out = tmp_path / "packs"
+    result = build_pack_from_file(
+        source,
+        out,
+        face_size=256,
+        pack_name="ModernPack",
+        mc_version="26.3",
+        export_zip=False,
+    )
+
+    assert result.pack_format == 97
+    assert result.pack_format_minor == 1
+    assert result.pack_format_text == "97.1"
+    mcmeta = json.loads((out / "ModernPack" / "pack.mcmeta").read_text(encoding="utf-8"))
+    assert mcmeta["pack"]["min_format"] == [97, 1]
+    assert mcmeta["pack"]["max_format"] == [97, 1]
+    assert "pack_format" not in mcmeta["pack"]
+    settings = PackSettings(mc_version="26.3", face_size=256).sync_pack_format()
+    assert validate_pack_structure(out / "ModernPack", settings) == []
+
+
+def test_mc_versions_table_is_ordered_and_unique() -> None:
+    versions = [item[0] for item in MC_VERSIONS]
+    assert len(versions) == len(set(versions))
+    assert versions[0] == "26.3" and versions[-1] == "1.8.9"
+    assert MC_VERSIONS[0][1:] == (97, 1)
+    # 只有 1.21.9 之后的版本使用次版本，其余恒为 0
+    assert all(minor == 0 for name, _major, minor in MC_VERSIONS if name != "26.3")
 
 
 def test_export_cts_faces_names_and_sizes(tmp_path: Path) -> None:

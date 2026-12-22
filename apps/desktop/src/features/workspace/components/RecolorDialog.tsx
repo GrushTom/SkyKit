@@ -1,4 +1,5 @@
 import { Loader2, Palette, RotateCcw } from "lucide-react";
+import * as React from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,8 +40,44 @@ export function RecolorDialog(): React.JSX.Element {
   const closeRecolor = useWorkspaceStore((state) => state.closeRecolor);
   const setRecolorParams = useWorkspaceStore((state) => state.setRecolorParams);
   const resetRecolor = useWorkspaceStore((state) => state.resetRecolor);
+  const applyRecolor = useWorkspaceStore((state) => state.applyRecolor);
+  const hasLayerEdits = useWorkspaceStore(
+    (state) =>
+      state.layers.length > 0 ||
+      state.appliedLayers.length > 0 ||
+      state.layerHistory.length > 0,
+  );
+  const [confirmKind, setConfirmKind] = React.useState<"apply" | "reset" | null>(null);
 
   const { open, busy, color, mode, strength, preview, previewUrl, error } = recolor;
+
+  const requestApply = (): void => {
+    if (!preview || busy) return;
+    if (hasLayerEdits) {
+      setConfirmKind("apply");
+      return;
+    }
+    void applyRecolor();
+  };
+
+  const requestReset = (): void => {
+    if (busy) return;
+    if (hasLayerEdits) {
+      setConfirmKind("reset");
+      return;
+    }
+    void resetRecolor();
+  };
+
+  const runConfirmed = (): void => {
+    const kind = confirmKind;
+    setConfirmKind(null);
+    if (kind === "apply") {
+      void applyRecolor();
+    } else if (kind === "reset") {
+      void resetRecolor();
+    }
+  };
   const activePreset = RECOLOR_PRESETS.find(
     (item) => item.color.toUpperCase() === color.toUpperCase(),
   );
@@ -198,29 +235,62 @@ export function RecolorDialog(): React.JSX.Element {
 
         <DialogFooter className="items-center justify-between gap-2 sm:justify-between">
           <span className="text-xs text-muted-foreground">
-            换色结果已作为当前图片，可直接转 3D 或生成材质包
+            预览不会改动当前图片；点击「确定」应用换色后再继续转换或打包
           </span>
           <div className="flex items-center gap-2">
             <Button
               variant="secondary"
-              onClick={() => {
-                void resetRecolor();
-              }}
+              onClick={requestReset}
               disabled={busy}
             >
               <RotateCcw aria-hidden="true" />
               还原原色
             </Button>
             <Button
+              variant="secondary"
               onClick={() => {
                 closeRecolor();
               }}
             >
-              完成
+              取消
+            </Button>
+            <Button
+              onClick={requestApply}
+              disabled={busy || !preview}
+            >
+              确定
             </Button>
           </div>
         </DialogFooter>
       </DialogContent>
+      <Dialog
+        open={confirmKind !== null}
+        onOpenChange={(next) => {
+          if (!next) setConfirmKind(null);
+        }}
+      >
+        <DialogContent className="w-[min(92vw,26rem)] max-w-none">
+          <DialogHeader>
+            <DialogTitle>{confirmKind === "reset" ? "还原原色会重置画布" : "应用换色会重置画布"}</DialogTitle>
+            <DialogDescription>
+              当前画布已有图层或修改。{confirmKind === "reset" ? "还原原色" : "应用换色"}会清空已添加的素材、图层修改与历史记录，且无法撤销。是否继续？
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setConfirmKind(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button onClick={runConfirmed}>
+              {confirmKind === "reset" ? "还原并重置画布" : "确定并重置画布"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

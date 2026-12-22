@@ -90,7 +90,7 @@ describe("RecolorDialog", () => {
     expect(screen.queryByAltText("换色后的天空")).toBeNull();
   });
 
-  it("「还原原色」调用 store 动作，「完成」关闭对话框", async () => {
+  it("「还原原色」调用 store 动作，「取消」关闭对话框", async () => {
     const user = userEvent.setup();
     openDialog();
     const resetRecolor = vi.fn(() => Promise.resolve());
@@ -100,7 +100,66 @@ describe("RecolorDialog", () => {
     await user.click(screen.getByRole("button", { name: "还原原色" }));
     expect(resetRecolor).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: "完成" }));
+    await user.click(screen.getByRole("button", { name: "取消" }));
     expect(useWorkspaceStore.getState().recolor.open).toBe(false);
+  });
+
+  it("没有图层修改时点击「确定」直接应用换色，不弹确认", async () => {
+    const user = userEvent.setup();
+    openDialog();
+    useWorkspaceStore.setState({ layers: [], appliedLayers: [], layerHistory: [] });
+    const applyRecolor = vi.fn(() => Promise.resolve());
+    useWorkspaceStore.setState({ applyRecolor });
+    render(<RecolorDialog />);
+
+    await user.click(screen.getByRole("button", { name: "确定" }));
+    expect(applyRecolor).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("应用换色会重置画布")).toBeNull();
+  });
+
+  it("画布有图层修改时点击「确定」先提示会重置画布", async () => {
+    const user = userEvent.setup();
+    openDialog();
+    useWorkspaceStore.setState({
+      layers: [
+        {
+          id: "layer-1",
+          kind: "image",
+          name: "cloud.png",
+          path: "C:\\img\\cloud.png",
+          imageUrl: "asset://cloud",
+          aspect: 1,
+          visible: true,
+          opacity: 1,
+          blend: "normal",
+          lon: 180,
+          lat: 0,
+          widthDeg: 60,
+          rotation: 0,
+          flipH: false,
+          flipV: false,
+          edge: {
+            strokePx: 0,
+            strokeColor: "#000000",
+            erodePx: 0,
+            blurPx: 0,
+            decontaminate: true,
+            darken: 0,
+          },
+        },
+      ],
+      appliedLayers: [],
+      layerHistory: [],
+    });
+    const applyRecolor = vi.fn(() => Promise.resolve());
+    useWorkspaceStore.setState({ applyRecolor });
+    render(<RecolorDialog />);
+
+    await user.click(screen.getByRole("button", { name: "确定" }));
+    expect(applyRecolor).not.toHaveBeenCalled();
+    expect(screen.getByText("应用换色会重置画布")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "确定并重置画布" }));
+    expect(applyRecolor).toHaveBeenCalledTimes(1);
   });
 });

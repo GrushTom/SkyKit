@@ -19,12 +19,25 @@ from ..core.layers import (
     BLEND_MODES,
     BLUR_MAX_PX,
     ERODE_MAX_PX,
+    LAYER_KINDS,
     MAX_LAYERS,
     STROKE_MAX_PX,
     LayerEdge,
     LayerSpec,
     compose_equirect_layers,
     compose_sheet_layers,
+)
+from ..core.text_layers import (
+    FONT_EXTENSIONS,
+    TEXT_ALIGNMENTS,
+    LayerText,
+    TextBevel,
+    TextGlow,
+    TextGradient,
+    TextInnerGlow,
+    TextInnerShadow,
+    TextShadow,
+    TextStroke,
 )
 from ..errors import BackendError, TaskCancelled, invalid_argument, translate_image_error
 from ..models.settings import ImageKind
@@ -39,6 +52,8 @@ KEEP_FILES = 16
 _LAYER_KEYS = frozenset(
     {
         "path",
+        "kind",
+        "text",
         "name",
         "visible",
         "opacity",
@@ -100,6 +115,156 @@ def _string(source: Mapping[str, Any], name: str, *, default: str = "") -> str:
     return value.strip()
 
 
+_TEXT_KEYS = frozenset(
+    {
+        "content",
+        "font_path",
+        "font_family",
+        "font_size",
+        "color",
+        "bold",
+        "italic",
+        "letter_spacing",
+        "line_height",
+        "align",
+        "stroke",
+        "shadow",
+        "outer_glow",
+        "inner_shadow",
+        "inner_glow",
+        "bevel",
+        "gradient",
+    }
+)
+_TEXT_STROKE_KEYS = frozenset({"enabled", "color", "width", "opacity"})
+_TEXT_SHADOW_KEYS = frozenset({"enabled", "color", "opacity", "angle", "distance", "size", "spread"})
+_TEXT_GLOW_KEYS = frozenset({"enabled", "color", "opacity", "size", "spread"})
+_TEXT_INNER_SHADOW_KEYS = frozenset({"enabled", "color", "opacity", "angle", "distance", "size"})
+_TEXT_INNER_GLOW_KEYS = frozenset({"enabled", "color", "opacity", "size"})
+_TEXT_BEVEL_KEYS = frozenset({"enabled", "depth", "size", "angle", "highlight_color", "shadow_color", "opacity"})
+_TEXT_GRADIENT_KEYS = frozenset({"enabled", "color1", "color2", "angle", "opacity"})
+
+
+def _effect_object(raw: Any, name: str, allowed: frozenset[str]) -> dict[str, Any] | None:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise invalid_argument(f"text.{name} 必须是 JSON 对象")
+    unknown = sorted(set(raw) - allowed)
+    if unknown:
+        raise invalid_argument(f"text.{name} 不支持的参数：{', '.join(unknown)}")
+    return dict(raw)
+
+
+def _color(source: Mapping[str, Any], name: str, *, default: str) -> str:
+    text = _string(source, name, default=default) or default
+    try:
+        parse_color(text)
+    except ValueError as exc:
+        raise invalid_argument(str(exc)) from exc
+    return text
+
+
+def parse_text(raw: Any) -> LayerText:
+    """校验并解析文字图层参数与全部文字特效。"""
+    if not isinstance(raw, Mapping):
+        raise invalid_argument("文字图层缺少 text 对象")
+    unknown = sorted(set(raw) - _TEXT_KEYS)
+    if unknown:
+        raise invalid_argument(f"text 不支持的参数：{', '.join(unknown)}")
+    content = raw.get("content", "SkyKit")
+    if not isinstance(content, str):
+        raise invalid_argument("text.content 必须是字符串")
+    content = content.replace("\r\n", "\n").replace("\r", "\n")
+    if not content.strip():
+        raise invalid_argument("文字图层内容不能为空")
+    if len(content) > 1000:
+        raise invalid_argument("文字图层内容不能超过 1000 个字符")
+    font_path = _string(raw, "font_path", default="")
+    if font_path:
+        font_file = Path(font_path)
+        if not font_file.is_file():
+            raise invalid_argument(f"找不到字体文件：{font_path}")
+        if font_file.suffix.lower() not in FONT_EXTENSIONS:
+            raise invalid_argument("字体文件仅支持 TTF / OTF / TTC / OTC")
+    align = _string(raw, "align", default="center") or "center"
+    if align not in TEXT_ALIGNMENTS:
+        raise invalid_argument(f"不支持的文字对齐方式：{align}")
+
+    stroke_raw = _effect_object(raw.get("stroke"), "stroke", _TEXT_STROKE_KEYS)
+    shadow_raw = _effect_object(raw.get("shadow"), "shadow", _TEXT_SHADOW_KEYS)
+    glow_raw = _effect_object(raw.get("outer_glow"), "outer_glow", _TEXT_GLOW_KEYS)
+    inner_shadow_raw = _effect_object(raw.get("inner_shadow"), "inner_shadow", _TEXT_INNER_SHADOW_KEYS)
+    inner_glow_raw = _effect_object(raw.get("inner_glow"), "inner_glow", _TEXT_INNER_GLOW_KEYS)
+    bevel_raw = _effect_object(raw.get("bevel"), "bevel", _TEXT_BEVEL_KEYS)
+    gradient_raw = _effect_object(raw.get("gradient"), "gradient", _TEXT_GRADIENT_KEYS)
+
+    return LayerText(
+        content=content,
+        font_path=font_path,
+        font_family=_string(raw, "font_family", default=""),
+        font_size=_number(raw, "font_size", default=72.0, minimum=8.0, maximum=512.0),
+        color=_color(raw, "color", default="#FFFFFF"),
+        bold=_boolean(raw, "bold", default=False),
+        italic=_boolean(raw, "italic", default=False),
+        letter_spacing=_number(raw, "letter_spacing", default=0.0, minimum=-50.0, maximum=200.0),
+        line_height=_number(raw, "line_height", default=1.2, minimum=0.5, maximum=5.0),
+        align=align,
+        stroke=TextStroke(
+            enabled=_boolean(stroke_raw, "enabled", default=False),
+            color=_color(stroke_raw, "color", default="#000000"),
+            width=_number(stroke_raw, "width", default=4.0, minimum=0.0, maximum=64.0),
+            opacity=_number(stroke_raw, "opacity", default=1.0, minimum=0.0, maximum=1.0),
+        ),
+        shadow=TextShadow(
+            enabled=_boolean(shadow_raw, "enabled", default=False),
+            color=_color(shadow_raw, "color", default="#000000"),
+            opacity=_number(shadow_raw, "opacity", default=0.75, minimum=0.0, maximum=1.0),
+            angle=_number(shadow_raw, "angle", default=120.0),
+            distance=_number(shadow_raw, "distance", default=8.0, minimum=0.0, maximum=200.0),
+            size=_number(shadow_raw, "size", default=8.0, minimum=0.0, maximum=64.0),
+            spread=_number(shadow_raw, "spread", default=0.0, minimum=0.0, maximum=32.0),
+        ),
+        outer_glow=TextGlow(
+            enabled=_boolean(glow_raw, "enabled", default=False),
+            color=_color(glow_raw, "color", default="#FFFFFF"),
+            opacity=_number(glow_raw, "opacity", default=0.75, minimum=0.0, maximum=1.0),
+            size=_number(glow_raw, "size", default=10.0, minimum=0.0, maximum=64.0),
+            spread=_number(glow_raw, "spread", default=0.0, minimum=0.0, maximum=32.0),
+        ),
+        inner_shadow=TextInnerShadow(
+            enabled=_boolean(inner_shadow_raw, "enabled", default=False),
+            color=_color(inner_shadow_raw, "color", default="#000000"),
+            opacity=_number(inner_shadow_raw, "opacity", default=0.6, minimum=0.0, maximum=1.0),
+            angle=_number(inner_shadow_raw, "angle", default=120.0),
+            distance=_number(inner_shadow_raw, "distance", default=4.0, minimum=0.0, maximum=100.0),
+            size=_number(inner_shadow_raw, "size", default=4.0, minimum=0.0, maximum=32.0),
+        ),
+        inner_glow=TextInnerGlow(
+            enabled=_boolean(inner_glow_raw, "enabled", default=False),
+            color=_color(inner_glow_raw, "color", default="#FFFFFF"),
+            opacity=_number(inner_glow_raw, "opacity", default=0.6, minimum=0.0, maximum=1.0),
+            size=_number(inner_glow_raw, "size", default=6.0, minimum=0.0, maximum=32.0),
+        ),
+        bevel=TextBevel(
+            enabled=_boolean(bevel_raw, "enabled", default=False),
+            depth=_number(bevel_raw, "depth", default=50.0, minimum=0.0, maximum=100.0),
+            size=_number(bevel_raw, "size", default=4.0, minimum=0.0, maximum=32.0),
+            angle=_number(bevel_raw, "angle", default=120.0),
+            highlight_color=_color(bevel_raw, "highlight_color", default="#FFFFFF"),
+            shadow_color=_color(bevel_raw, "shadow_color", default="#000000"),
+            opacity=_number(bevel_raw, "opacity", default=0.65, minimum=0.0, maximum=1.0),
+        ),
+        gradient=TextGradient(
+            enabled=_boolean(gradient_raw, "enabled", default=False),
+            color1=_color(gradient_raw, "color1", default="#FFFFFF"),
+            color2=_color(gradient_raw, "color2", default="#3B82F6"),
+            angle=_number(gradient_raw, "angle", default=90.0),
+            opacity=_number(gradient_raw, "opacity", default=1.0, minimum=0.0, maximum=1.0),
+        ),
+    )
+
+
 def parse_edge(raw: Any) -> LayerEdge:
     """校验并解析图层边缘参数对象。"""
     if raw is None:
@@ -135,14 +300,25 @@ def parse_layer_spec(raw: Any) -> LayerSpec:
     unknown = sorted(set(raw) - _LAYER_KEYS)
     if unknown:
         raise invalid_argument(f"图层不支持参数：{', '.join(unknown)}")
-    path = _string(raw, "path")
-    if not path:
-        raise invalid_argument("图层缺少必填参数：path")
+    path = _string(raw, "path", default="")
+    kind = _string(raw, "kind", default="image") or "image"
+    if kind not in LAYER_KINDS:
+        raise invalid_argument(f"不支持的图层类型：{kind}", allowed=list(LAYER_KINDS))
+    text: LayerText | None = None
+    if kind == "image":
+        if not path:
+            raise invalid_argument("图层缺少必填参数：path")
+    elif raw.get("text") is not None:
+        text = parse_text(raw.get("text"))
+    else:
+        raise invalid_argument("文字图层缺少必填参数：text")
     blend = _string(raw, "blend", default="normal") or "normal"
     if blend not in BLEND_MODES:
         raise invalid_argument(f"不支持的混合模式：{blend}", allowed=list(BLEND_MODES))
     return LayerSpec(
-        path=path,
+        path=path if kind == "image" else "",
+        kind=kind,
+        text=text,
         name=_string(raw, "name"),
         visible=_boolean(raw, "visible", default=True),
         opacity=_number(raw, "opacity", default=1.0, minimum=0.0, maximum=1.0),
@@ -167,7 +343,7 @@ def parse_layers(raw_layers: Any) -> tuple[LayerSpec, ...]:
         raise invalid_argument(f"图层数量不能超过 {MAX_LAYERS} 个")
     specs = tuple(parse_layer_spec(item) for item in raw_layers)
     for spec in specs:
-        if not Path(spec.path).is_file():
+        if spec.kind == "image" and not Path(spec.path).is_file():
             raise invalid_argument(f"找不到图层图片：{spec.path}")
     return specs
 
@@ -177,6 +353,29 @@ def _file_stamp(path: Path) -> dict[str, Any]:
     return {"path": str(path.resolve()), "mtime_ns": stat.st_mtime_ns, "size": stat.st_size}
 
 
+def _text_stamp(text: LayerText) -> dict[str, Any]:
+    """规范化文字参数用于确定性哈希。"""
+    return {
+        "content": text.content,
+        "font": _file_stamp(Path(text.font_path)) if text.font_path else None,
+        "font_family": text.font_family,
+        "font_size": round(text.font_size, 3),
+        "color": text.color.upper(),
+        "bold": text.bold,
+        "italic": text.italic,
+        "letter_spacing": round(text.letter_spacing, 3),
+        "line_height": round(text.line_height, 3),
+        "align": text.align,
+        "stroke": vars(text.stroke),
+        "shadow": vars(text.shadow),
+        "outer_glow": vars(text.outer_glow),
+        "inner_shadow": vars(text.inner_shadow),
+        "inner_glow": vars(text.inner_glow),
+        "bevel": vars(text.bevel),
+        "gradient": vars(text.gradient),
+    }
+
+
 def _token(base: Path, specs: Sequence[LayerSpec], space: str) -> str:
     """按底图与所有图层的内容标识计算确定性短哈希。"""
     payload = {
@@ -184,7 +383,12 @@ def _token(base: Path, specs: Sequence[LayerSpec], space: str) -> str:
         "space": space,
         "layers": [
             {
-                "file": _file_stamp(Path(spec.path)),
+                "kind": spec.kind,
+                **(
+                    {"text": _text_stamp(spec.text)}
+                    if spec.kind == "text" and spec.text is not None
+                    else {"file": _file_stamp(Path(spec.path))}
+                ),
                 "name": spec.name,
                 "visible": spec.visible,
                 "opacity": round(spec.opacity, 4),

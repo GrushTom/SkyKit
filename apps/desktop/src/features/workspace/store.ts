@@ -32,7 +32,10 @@ import {
   RANDOM_CATEGORIES,
   RANDOM_SOURCES,
   RECOLOR_PRESETS,
+  cloneLayerList,
+  cloneLayerText,
   DEFAULT_LAYER_EDGE,
+  DEFAULT_LAYER_TEXT,
   MAX_LAYERS,
   toLayerPayload,
   type AdjustInfo,
@@ -57,6 +60,7 @@ import {
   type SkySettings,
   type TaskKind,
   type TaskState,
+  type WorkspaceSnapshot,
 } from "./types";
 
 /** 随机出图对话框状态（一次性交互，不落盘）。 */
@@ -126,10 +130,16 @@ export interface PendingImport {
 }
 
 function cloneLayers(layers: readonly LayerSpec[]): LayerSpec[] {
-  return layers.map((layer) => ({
-    ...layer,
-    edge: { ...layer.edge },
-  }));
+  return cloneLayerList(layers);
+}
+
+function textAspect(text: NonNullable<LayerSpec["text"]>): number {
+  const lines = text.content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  const lineCount = Math.max(1, lines.length);
+  const longest = Math.max(1, ...lines.map((line) => line.length));
+  const width = longest * text.fontSize * 0.6 + 16;
+  const height = lineCount * text.fontSize * text.lineHeight * 1.2 + 16;
+  return width / Math.max(1, height);
 }
 
 /** 用后端请求载荷做指纹，判断草稿图层与「已应用」是否一致。 */
@@ -244,6 +254,13 @@ interface WorkspaceState {
   layerError: string | null;
   pendingImport: PendingImport | null;
 
+  /** 导出当前工作区到项目保存快照（剥离 asset URL，由 Rust 复制并转相对路径）。 */
+  exportSnapshot: () => WorkspaceSnapshot;
+  /** 新建项目：重置工作区为空白编辑会话（保留工作目录与界面布局偏好）。 */
+  newProjectSession: () => void;
+  /** 打开本地项目：还原快照、重新授权素材并刷新预览。 */
+  loadSnapshot: (snapshot: Partial<WorkspaceSnapshot>) => Promise<void>;
+
   initialize: () => Promise<void>;
   importFromDialog: () => Promise<void>;
   importPath: (
@@ -257,6 +274,7 @@ interface WorkspaceState {
 
   /* ---- 图层 ---- */
   addLayerFromDialog: () => Promise<void>;
+  addTextLayer: () => void;
   addLayerPath: (path: string) => Promise<void>;
   removeLayer: (id: string) => void;
   updateLayer: (id: string, patch: Partial<LayerSpec>) => void;
@@ -288,6 +306,7 @@ interface WorkspaceState {
     strength?: number;
   }) => void;
   previewRecolor: () => Promise<void>;
+  applyRecolor: () => Promise<void>;
   resetRecolor: () => Promise<void>;
   clearImage: (force?: boolean) => void;
   convertImage: (options?: { preserveSheetBase?: boolean }) => Promise<void>;
@@ -448,6 +467,198 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       layerBusy: false,
       layerError: null,
       pendingImport: null,
+
+      exportSnapshot: () => {
+        const state = get();
+        const stripLayers = (layers: readonly LayerSpec[]): LayerSpec[] =>
+          cloneLayers(layers).map((layer) => ({ ...layer, imageUrl: "" }));
+        return {
+          version: 1,
+          imagePath: state.imagePath,
+          originalPath: state.originalPath,
+          layerBasePath: state.layerBasePath,
+          sheetBasePath: state.sheetBasePath,
+          layers: stripLayers(state.layers),
+          appliedLayers: stripLayers(state.appliedLayers),
+          selectedLayerId: state.selectedLayerId,
+          layerHistory: state.layerHistory.map((entry) => ({
+            ...entry,
+            layers: stripLayers(entry.layers),
+          })),
+          historyIndex: state.historyIndex,
+          layerSpace: state.layerSpace,
+          kind: state.kind,
+          faceSize: state.faceSize,
+          sky: { ...state.sky },
+          pack: { ...state.pack },
+          adjusted: state.adjusted,
+          lastAction: state.lastAction,
+        };
+      },
+
+      newProjectSession: () => {
+        if (recolorTimer) {
+          clearTimeout(recolorTimer);
+          recolorTimer = null;
+        }
+        recolorSeq += 1;
+        const workDir = get().workDir;
+        set({
+          imagePath: null,
+          imageUrl: null,
+          imageLoading: false,
+          inspect: null,
+          originalPath: null,
+          adjusted: false,
+          kind: "auto",
+          faceSize: 1024,
+          sky: { ...DEFAULT_SKY },
+          pack: {
+            ...DEFAULT_PACK,
+            outputDir: workDir ? `${workDir}\\output` : "",
+          },
+          recolor: { ...IDLE_RECOLOR },
+          randomImage: { ...IDLE_RANDOM },
+          ctsExport: null,
+          convert: null,
+          skyUrl: null,
+          faceUrls: {},
+          plan: null,
+          planError: null,
+          build: null,
+          task: IDLE_TASK,
+          lastAction: null,
+          layers: [],
+          appliedLayers: [],
+          layerBasePath: null,
+          layerBaseUrl: null,
+          layerSpace: "panorama",
+          sheetBasePath: null,
+          sheetBaseUrl: null,
+          selectedLayerId: null,
+          layerHistory: [],
+          historyIndex: -1,
+          layerBusy: false,
+          layerError: null,
+          pendingImport: null,
+        });
+      },
+
+      loadSnapshot: async (snapshot) => {
+        if (recolorTimer) {
+          clearTimeout(recolorTimer);
+          recolorTimer = null;
+        }
+        recolorSeq += 1;
+        const resolveAsset = async (
+          path: string | null | undefined,
+        ): Promise<{ path: string | null; url: string | null }> => {
+          if (!path) return { path: null, url: null };
+          try {
+            await allowAssetPath(path);
+            return { path, url: await toAssetUrl(path) };
+          } catch {
+            return { path, url: null };
+          }
+        };
+        const rebuildLayers = async (
+          layers: readonly LayerSpec[] | undefined,
+        ): Promise<LayerSpec[]> => {
+          const result: LayerSpec[] = [];
+          for (const layer of layers ?? []) {
+            let imageUrl = "";
+            if (layer.path) {
+              try {
+                await allowAssetPath(layer.path);
+                imageUrl = await toAssetUrl(layer.path);
+              } catch {
+                imageUrl = "";
+              }
+            }
+            result.push({
+              ...layer,
+              kind: (layer as Partial<LayerSpec>).kind ?? "image",
+              ...(layer.text ? { text: cloneLayerText(layer.text) } : {}),
+              edge: { ...DEFAULT_LAYER_EDGE, ...layer.edge },
+              imageUrl,
+            });
+          }
+          return result;
+        };
+
+        const image = await resolveAsset(snapshot.imagePath);
+        const base = await resolveAsset(snapshot.layerBasePath);
+        const sheet = await resolveAsset(snapshot.sheetBasePath);
+        const layers = await rebuildLayers(snapshot.layers);
+        const appliedLayers = await rebuildLayers(snapshot.appliedLayers);
+        const layerHistory: LayerHistoryEntry[] = [];
+        for (const entry of snapshot.layerHistory ?? []) {
+          layerHistory.push({
+            ...entry,
+            layers: await rebuildLayers(entry.layers),
+          });
+        }
+        const workDir = get().workDir;
+        const pack = {
+          ...DEFAULT_PACK,
+          ...snapshot.pack,
+          outputDir:
+            snapshot.pack?.outputDir || (workDir ? `${workDir}\\output` : ""),
+        };
+        set({
+          imagePath: image.path,
+          imageUrl: image.url,
+          imageLoading: false,
+          inspect: null,
+          kind: snapshot.kind ?? "auto",
+          faceSize: snapshot.faceSize ?? 1024,
+          sky: { ...DEFAULT_SKY, ...snapshot.sky },
+          pack,
+          convert: null,
+          skyUrl: null,
+          faceUrls: {},
+          plan: null,
+          planError: null,
+          build: null,
+          ctsExport: null,
+          originalPath: snapshot.originalPath ?? image.path,
+          adjusted: snapshot.adjusted === true,
+          task: IDLE_TASK,
+          randomImage: { ...IDLE_RANDOM },
+          recolor: { ...IDLE_RECOLOR },
+          lastAction: snapshot.lastAction ?? "项目已打开",
+          layers,
+          appliedLayers,
+          layerBasePath: base.path ?? image.path,
+          layerBaseUrl: base.url ?? image.url,
+          layerSpace: snapshot.layerSpace === "sheet" ? "sheet" : "panorama",
+          sheetBasePath: sheet.path,
+          sheetBaseUrl: sheet.url,
+          selectedLayerId: snapshot.selectedLayerId ?? null,
+          layerHistory,
+          historyIndex:
+            typeof snapshot.historyIndex === "number"
+              ? Math.min(snapshot.historyIndex, layerHistory.length - 1)
+              : layerHistory.length - 1,
+          layerBusy: false,
+          layerError: null,
+          pendingImport: null,
+        });
+        if (!image.path) return;
+        try {
+          const inspect = await requestResult<InspectInfo>("inspect_image", {
+            path: image.path,
+          });
+          set({ inspect });
+        } catch {
+          // 后端未就绪时仍保留已载入的图片路径，稍后用户操作会重新触发后端。
+        }
+        if (!isLayerDirty(get())) {
+          await get().convertImage({
+            preserveSheetBase: get().layerSpace === "sheet",
+          });
+        }
+      },
 
       initialize: async () => {
         if (get().initialized) return;
@@ -769,8 +980,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             { taskId: createTaskId("recolor") },
           );
           if (seq !== recolorSeq) return;
-          // 直接把换色结果作为当前工作图：3D / 2D 预览立刻显示换色后的天空。
-          await get().importPath(preview.path, { adjusted: true });
+          // 换色只生成对话框内的预览，不自动替换当前工作图，避免销毁用户的图层与历史。
           await allowAssetPath(preview.path);
           const previewUrl = await toAssetUrl(preview.path);
           if (seq !== recolorSeq) return;
@@ -782,10 +992,50 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               previewUrl,
               error: null,
             },
-            lastAction: `已换色为 ${preview.color}（${preview.mode}）`,
+            lastAction: `已生成换色预览 ${preview.color}（${preview.mode}）`,
           }));
         } catch (error) {
           if (seq !== recolorSeq) return;
+          set((current) => ({
+            recolor: {
+              ...current.recolor,
+              busy: false,
+              error: `换色失败：${errorMessage(error)}`,
+            },
+          }));
+        }
+      },
+
+      applyRecolor: async () => {
+        const state = get();
+        const preview = state.recolor.preview;
+        if (!preview || state.recolor.busy) return;
+        if (recolorTimer) {
+          clearTimeout(recolorTimer);
+          recolorTimer = null;
+        }
+        recolorSeq += 1;
+        set((current) => ({
+          recolor: { ...current.recolor, busy: true, error: null },
+        }));
+        try {
+          await get().importPath(preview.path, { adjusted: true });
+          if (get().imagePath !== preview.path) {
+            set((current) => ({
+              recolor: {
+                ...current.recolor,
+                busy: false,
+                error: "换色结果应用失败，当前图片未修改",
+              },
+            }));
+            return;
+          }
+          set((current) => ({
+            recolor: { ...current.recolor, open: false, busy: false, error: null },
+            task: taskSuccess("recolor", `已应用换色：${preview.color}（${preview.mode}）`),
+            lastAction: `已换色为 ${preview.color}（${preview.mode}）`,
+          }));
+        } catch (error) {
           set((current) => ({
             recolor: {
               ...current.recolor,
@@ -1255,6 +1505,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const layer: LayerSpec = {
             id: createTaskId("layer"),
             name,
+            kind: "image",
             path,
             imageUrl,
             aspect: inspect.width / Math.max(1, inspect.height),
@@ -1286,6 +1537,63 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         } catch (error) {
           set({ layerError: `添加图层失败：${errorMessage(error)}` });
         }
+      },
+
+      addTextLayer: () => {
+        const state = get();
+        if (!state.imagePath) {
+          set({ layerError: "请先导入一张 2:1 的 360° 全景图，或先转换生成六面图" });
+          return;
+        }
+        const sheet = state.layerSpace === "sheet";
+        const panorama =
+          state.kind === "equirectangular" || state.inspect?.kind === "equirectangular";
+        if (sheet && !state.convert?.sky_path) {
+          set({ layerError: "六面图整图尚未生成，请先点击「转换预览」" });
+          return;
+        }
+        if (!sheet && !panorama) {
+          set({ layerError: "图层仅支持 360° 全景图（2:1），请先切换图片类型" });
+          return;
+        }
+        if (state.layers.length >= MAX_LAYERS) {
+          set({ layerError: `最多只能添加 ${String(MAX_LAYERS)} 个图层` });
+          return;
+        }
+        const text = cloneLayerText(DEFAULT_LAYER_TEXT);
+        const name = `文字：${text.content}`;
+        const layer: LayerSpec = {
+          id: createTaskId("layer"),
+          name,
+          kind: "text",
+          text,
+          path: "",
+          imageUrl: "",
+          aspect: textAspect(text),
+          visible: true,
+          opacity: 1,
+          blend: "normal",
+          lon: 180,
+          lat: 0,
+          widthDeg: 60,
+          rotation: 0,
+          flipH: false,
+          flipV: false,
+          edge: { ...DEFAULT_LAYER_EDGE },
+        };
+        set((current) => {
+          const layers = [...current.layers, layer];
+          return {
+            layers,
+            selectedLayerId: layer.id,
+            layerError: null,
+            ...appendHistory(
+              { ...current, layers, selectedLayerId: layer.id },
+              `添加文字图层：${name}`,
+            ),
+            lastAction: "已添加文字图层",
+          };
+        });
       },
 
       removeLayer: (id) => {

@@ -17,9 +17,11 @@ Status: implemented
 实现，规则写进 [docs/SKYKIT_UI_SPEC.md.md](../../../../docs/SKYKIT_UI_SPEC.md.md) 第 7 节与
 [docs/ALL_UI_SPEC.md.md](../../../../docs/ALL_UI_SPEC.md.md) 第 8 节：
 
-- **步骤表** `steps.ts`：`TOUR_VERSION = 1`、存储键 `TOUR_STORAGE_KEY = "skykit-onboarding-v1"`、13 步
-  `TOUR_STEPS`（`welcome → titlebar → toolbar → card-import → card-image-settings → viewport → card-sky →
-  card-seam → card-pack → card-export → dock-drag → statusbar → finish`）。每步声明
+- **步骤表** `steps.ts`：`TOUR_VERSION = 1`、存储键 `TOUR_STORAGE_KEY = "skykit-onboarding-v1"`，当前 19 步
+  `TOUR_STEPS`（`welcome → titlebar → project-library → save-project → update-check → toolbar → card-import →
+  random-image → recolor-image → card-image-settings → layers → viewport → card-sky → card-seam → card-pack →
+  card-export → dock-drag → statusbar → finish`）。0.5.5–0.5.8 随新功能区逐步补齐随机出图、天空换色、图层、
+  项目库、保存与软件内更新步骤，文字图层与接缝 Tips 写进对应图层/接缝步骤；旧用户升级后不强制重播。每步声明
   `targets?: string[]`（按顺序取第一个可见元素）与 `placement?: "auto" | "top" | "bottom" | "left" | "right" | "center"`；
   卡片目标统一走 `cardTarget(id)` → `['[data-dock-card="' + id + '"]', '[data-floating-card="' + id + '"]']`，
   因此卡片被浮出后仍能定位到浮窗本身。
@@ -33,7 +35,7 @@ Status: implemented
 - **浮层** `TourOverlay.tsx`：`createPortal` 到 `document.body`，层级 `z-[10000]`；**遮挡只用 `boxShadow: 0 0 0
   9999px var(--overlay)` 的超大阴影**而不是 SVG/四块遮罩，窗口尺寸变化时无需重算遮罩路径。气泡固定宽 336px
   （下限 248px），复用卡片 token（`bg-popover` / `border-border-strong` / `shadow-floating` / `--radius-lg`），
-  顶部 2px 进度条 + `n/13` 等宽数字；右上「跳过」（跳到下一块，末步隐藏）与 X（结束），底部「上一步 / 下一步」，
+  顶部 2px 进度条 + `n/总步数` 等宽数字；右上「跳过」（跳到下一块，末步隐藏）与 X（结束），底部「上一步 / 下一步」，
   末步变「完成」。键盘 `Esc` 结束、`→`/`Enter` 前进、`←` 后退，`role="dialog" aria-modal="true"` + `aria-live`。
 - **测量时机**：`useLayoutEffect` 里 `requestAnimationFrame` 内测量（目标 + 气泡），用 `readyKey = index:step.id`
   控制气泡 `opacity`，既避免在 effect 内同步 `setState`（`react-hooks/set-state-in-effect`），又保证首帧不出现

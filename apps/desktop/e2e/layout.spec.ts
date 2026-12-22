@@ -1,10 +1,10 @@
-import { expect, test } from "./fixtures";
+import { expect, gotoWorkspace, test } from "./fixtures";
 
 /**
  * 布局与面板显隐的持久化（不依赖 Tauri 命令，浏览器模式下即可验证）。
  */
 test("布局与面板显隐在刷新后保持", async ({ page }) => {
-  await page.goto("/");
+  await gotoWorkspace(page);
 
   await page.evaluate(async () => {
     const module = (await import("/src/features/workspace/store.ts")) as {

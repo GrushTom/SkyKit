@@ -463,10 +463,138 @@ export const DEFAULT_LAYER_EDGE: LayerEdgeSettings = {
   darken: 0,
 };
 
+/** 图层类型：图片图层或纯文字图层。 */
+export type LayerKind = "image" | "text";
+
+/** 文字图层描边特效。 */
+export interface TextStrokeSettings {
+  enabled: boolean;
+  color: string;
+  width: number;
+  opacity: number;
+}
+
+/** 文字图层投影特效。 */
+export interface TextShadowSettings {
+  enabled: boolean;
+  color: string;
+  opacity: number;
+  angle: number;
+  distance: number;
+  size: number;
+  spread: number;
+}
+
+/** 文字图层外发光特效。 */
+export interface TextGlowSettings {
+  enabled: boolean;
+  color: string;
+  opacity: number;
+  size: number;
+  spread: number;
+}
+
+/** 文字图层内阴影特效。 */
+export interface TextInnerShadowSettings {
+  enabled: boolean;
+  color: string;
+  opacity: number;
+  angle: number;
+  distance: number;
+  size: number;
+}
+
+/** 文字图层内发光特效。 */
+export interface TextInnerGlowSettings {
+  enabled: boolean;
+  color: string;
+  opacity: number;
+  size: number;
+}
+
+/** 文字图层斜面和浮雕特效。 */
+export interface TextBevelSettings {
+  enabled: boolean;
+  depth: number;
+  size: number;
+  angle: number;
+  highlightColor: string;
+  shadowColor: string;
+  opacity: number;
+}
+
+/** 文字图层渐变叠加特效。 */
+export interface TextGradientSettings {
+  enabled: boolean;
+  color1: string;
+  color2: string;
+  angle: number;
+  opacity: number;
+}
+
+/** 文字图层完整参数：字体、排版与 PS 风格文字特效（镜像 Python `core.text_layers.LayerText`）。 */
+export interface LayerTextSettings {
+  content: string;
+  fontPath: string;
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  letterSpacing: number;
+  lineHeight: number;
+  align: "left" | "center" | "right";
+  stroke: TextStrokeSettings;
+  shadow: TextShadowSettings;
+  outerGlow: TextGlowSettings;
+  innerShadow: TextInnerShadowSettings;
+  innerGlow: TextInnerGlowSettings;
+  bevel: TextBevelSettings;
+  gradient: TextGradientSettings;
+}
+
+export const DEFAULT_LAYER_TEXT: LayerTextSettings = {
+  content: "SkyKit",
+  fontPath: "",
+  fontFamily: "",
+  fontSize: 72,
+  color: "#FFFFFF",
+  bold: false,
+  italic: false,
+  letterSpacing: 0,
+  lineHeight: 1.2,
+  align: "center",
+  stroke: { enabled: false, color: "#000000", width: 4, opacity: 1 },
+  shadow: { enabled: false, color: "#000000", opacity: 0.75, angle: 120, distance: 8, size: 8, spread: 0 },
+  outerGlow: { enabled: false, color: "#FFFFFF", opacity: 0.75, size: 10, spread: 0 },
+  innerShadow: { enabled: false, color: "#000000", opacity: 0.6, angle: 120, distance: 4, size: 4 },
+  innerGlow: { enabled: false, color: "#FFFFFF", opacity: 0.6, size: 6 },
+  bevel: { enabled: false, depth: 50, size: 4, angle: 120, highlightColor: "#FFFFFF", shadowColor: "#000000", opacity: 0.65 },
+  gradient: { enabled: false, color1: "#FFFFFF", color2: "#3B82F6", angle: 90, opacity: 1 },
+};
+
+/** 深拷贝文字图层参数（含全部嵌套特效对象）。 */
+export function cloneLayerText(text: LayerTextSettings | undefined): LayerTextSettings {
+  const source = text ?? DEFAULT_LAYER_TEXT;
+  return {
+    ...source,
+    stroke: { ...source.stroke },
+    shadow: { ...source.shadow },
+    outerGlow: { ...source.outerGlow },
+    innerShadow: { ...source.innerShadow },
+    innerGlow: { ...source.innerGlow },
+    bevel: { ...source.bevel },
+    gradient: { ...source.gradient },
+  };
+}
+
 /** 前端图层草稿（含仅用于画布渲染的字段，发送后端前会剥离）。 */
 export interface LayerSpec {
   id: string;
   name: string;
+  kind: LayerKind;
+  /** 文字图层参数；图片图层为 undefined。 */
+  text?: LayerTextSettings;
   path: string;
   /** Tauri asset URL，用于画布 DOM 叠层显示。 */
   imageUrl: string;
@@ -489,9 +617,61 @@ export interface LayerSpec {
   edge: LayerEdgeSettings;
 }
 
+/** 协议 payload 里的文字图层参数（snake_case）。 */
+export interface TextLayerPayload {
+  content: string;
+  font_path: string;
+  font_family: string;
+  font_size: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  letter_spacing: number;
+  line_height: number;
+  align: "left" | "center" | "right";
+  stroke: { enabled: boolean; color: string; width: number; opacity: number };
+  shadow: {
+    enabled: boolean;
+    color: string;
+    opacity: number;
+    angle: number;
+    distance: number;
+    size: number;
+    spread: number;
+  };
+  outer_glow: { enabled: boolean; color: string; opacity: number; size: number; spread: number };
+  inner_shadow: {
+    enabled: boolean;
+    color: string;
+    opacity: number;
+    angle: number;
+    distance: number;
+    size: number;
+  };
+  inner_glow: { enabled: boolean; color: string; opacity: number; size: number };
+  bevel: {
+    enabled: boolean;
+    depth: number;
+    size: number;
+    angle: number;
+    highlight_color: string;
+    shadow_color: string;
+    opacity: number;
+  };
+  gradient: {
+    enabled: boolean;
+    color1: string;
+    color2: string;
+    angle: number;
+    opacity: number;
+  };
+}
+
 /** 协议方法 layers_compose 请求里的单个图层对象。 */
 export interface LayerPayload {
   path: string;
+  kind: LayerKind;
+  text?: TextLayerPayload;
   name: string;
   visible: boolean;
   opacity: number;
@@ -534,10 +714,75 @@ export interface LayerHistoryEntry {
   applied: boolean;
 }
 
+/**
+ * 保存到本地项目（project.json → state）的工作区快照。
+ * 只包含可复原当前编辑画面的语义状态；预览贴图、任务进度等派生状态不落盘。
+ */
+export interface WorkspaceSnapshot {
+  version: 1;
+  imagePath: string | null;
+  originalPath: string | null;
+  layerBasePath: string | null;
+  sheetBasePath: string | null;
+  layers: LayerSpec[];
+  appliedLayers: LayerSpec[];
+  selectedLayerId: string | null;
+  layerHistory: LayerHistoryEntry[];
+  historyIndex: number;
+  layerSpace: LayerSpaceValue;
+  kind: ImageKindValue;
+  faceSize: FaceSize;
+  sky: SkySettings;
+  pack: PackSettingsState;
+  adjusted: boolean;
+  lastAction: string | null;
+}
+
+/** 保存 / 读取项目时的集合辅助：深拷贝图层数组。 */
+export function cloneLayerList(layers: readonly LayerSpec[]): LayerSpec[] {
+  return layers.map((layer) => ({
+    ...layer,
+    edge: { ...layer.edge },
+    ...(layer.text ? { text: cloneLayerText(layer.text) } : {}),
+  }));
+}
+
+function toTextPayload(text: LayerTextSettings): TextLayerPayload {
+  return {
+    content: text.content,
+    font_path: text.fontPath,
+    font_family: text.fontFamily,
+    font_size: text.fontSize,
+    color: text.color,
+    bold: text.bold,
+    italic: text.italic,
+    letter_spacing: text.letterSpacing,
+    line_height: text.lineHeight,
+    align: text.align,
+    stroke: { ...text.stroke },
+    shadow: { ...text.shadow },
+    outer_glow: { ...text.outerGlow },
+    inner_shadow: { ...text.innerShadow },
+    inner_glow: { ...text.innerGlow },
+    bevel: {
+      enabled: text.bevel.enabled,
+      depth: text.bevel.depth,
+      size: text.bevel.size,
+      angle: text.bevel.angle,
+      highlight_color: text.bevel.highlightColor,
+      shadow_color: text.bevel.shadowColor,
+      opacity: text.bevel.opacity,
+    },
+    gradient: { ...text.gradient },
+  };
+}
+
 /** 把前端图层草稿转成 layers_compose 的请求对象（剥离渲染字段）。 */
 export function toLayerPayload(layer: LayerSpec): LayerPayload {
   return {
-    path: layer.path,
+    path: layer.kind === "text" ? "" : layer.path,
+    kind: layer.kind,
+    ...(layer.kind === "text" && layer.text ? { text: toTextPayload(layer.text) } : {}),
     name: layer.name,
     visible: layer.visible,
     opacity: layer.opacity,

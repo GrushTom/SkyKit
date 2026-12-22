@@ -1,11 +1,11 @@
-import { expect, test } from "./fixtures";
+import { expect, gotoWorkspace, test } from "./fixtures";
 
 /**
  * 真实浏览器 WebGL 检查：验证 3D 预览渲染器能创建上下文、响应上下文丢失，
  * 并在 dispose 后移除画布（避免 GPU 资源泄漏）。
  */
 test("WebGL 上下文丢失会触发错误回调且 dispose 清理画布", async ({ page }) => {
-  await page.goto("/");
+  await gotoWorkspace(page);
 
   const result = await page.evaluate(async () => {
     const module = (await import("/src/lib/sky-preview.ts")) as {

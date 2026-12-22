@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, gotoWorkspace, test } from "./fixtures";
 
 /**
  * 随机出图对话框的壳层验收：浏览器预览模式没有 Tauri 后端，
@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures";
  * 真正的网络取图由 python-backend/tests/test_random_image.py 覆盖。
  */
 test("随机出图对话框可打开、可关闭，未取到图时「就这张」禁用", async ({ page }) => {
-  await page.goto("/");
+  await gotoWorkspace(page);
 
   await page.getByRole("button", { name: "随机出图" }).first().click();
 
@@ -21,7 +21,7 @@ test("随机出图对话框可打开、可关闭，未取到图时「就这张�
 });
 
 test("工具栏与对话框都提供类型下拉，默认风景", async ({ page }) => {
-  await page.goto("/");
+  await gotoWorkspace(page);
 
   const toolbarSelect = page.getByRole("combobox", { name: "随机出图类型" });
   await expect(toolbarSelect).toHaveText(/风景/);

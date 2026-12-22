@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, gotoWorkspace, test } from "./fixtures";
 
 /**
  * 浏览器模式冒烟：不启动 Tauri/Python，只验证 React 外壳与设计系统。
@@ -15,9 +15,15 @@ test.describe("浏览器预览冒烟", () => {
     await page.goto("/");
 
     await expect(page).toHaveTitle(/SkyKit/);
+    // 0.5.8 起启动先显示项目库
+    await expect(page.getByRole("heading", { name: "项目库" })).toBeVisible();
+    await expect(page.getByText("新项目默认保存在哪里？")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "项目库" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "工作台" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "运行状态" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "组件库" })).toBeVisible();
+
+    await gotoWorkspace(page);
     await expect(page.getByText("导入与图片")).toBeVisible();
     await expect(page.getByText("还没有导入图片")).toBeVisible();
 
@@ -45,8 +51,25 @@ test.describe("浏览器预览冒烟", () => {
     await expect(page.getByText("浏览器预览", { exact: true })).toBeVisible();
   });
 
-  test("主题切换在刷新后保持", async ({ page }) => {
+  test("标题栏检查更新按钮打开更新对话框并可切换更新方式", async ({ page }) => {
     await page.goto("/");
+
+    await page.getByRole("button", { name: "检查更新" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: "检查更新" })).toBeVisible();
+    await expect(dialog.getByRole("radiogroup", { name: "更新方式" })).toBeVisible();
+    await dialog.getByRole("radio", { name: "自动检查" }).click();
+    await expect(dialog.getByRole("radio", { name: "自动检查" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await dialog.getByRole("radio", { name: "手动更新" }).click();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  });
+
+  test("主题切换在刷新后保持", async ({ page }) => {
+    await gotoWorkspace(page);
     const html = page.locator("html");
     const wasDark = (await html.getAttribute("class"))?.includes("dark") ?? false;
 

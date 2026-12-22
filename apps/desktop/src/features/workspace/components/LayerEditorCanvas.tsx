@@ -21,10 +21,12 @@ import {
   scaleWidthByRadius,
   wrapOffsets,
 } from "@/lib/layers-math";
+import { ensureLocalFont } from "@/lib/local-fonts";
+import { drawTextLayer, textLayerAspect } from "@/lib/text-layer-render";
 import { cn } from "@/lib/utils";
 
 import { isLayerDirty, useWorkspaceStore } from "../store";
-import { faceLabel, type LayerSpec } from "../types";
+import { faceLabel, type LayerSpec, type LayerTextSettings } from "../types";
 
 type Corner = "nw" | "ne" | "se" | "sw";
 type DragMode = "move" | "scale" | "rotate";
@@ -59,6 +61,177 @@ interface DragSession {
   startY: number;
   boxWidth: number;
   boxHeight: number;
+}
+
+function useTextFamily(layer: LayerSpec): string {
+  const fallback = layer.kind === "text" ? layer.text?.fontFamily.trim() || "sans-serif" : "sans-serif";
+  const fontPath = layer.kind === "text" ? (layer.text?.fontPath ?? "") : "";
+  const [loaded, setLoaded] = React.useState<{ path: string; family: string } | null>(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    if (!fontPath) return undefined;
+    void ensureLocalFont(fontPath).then((alias) => {
+      if (alive) setLoaded({ path: fontPath, family: alias ?? fallback });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [fontPath, fallback]);
+
+  return fontPath && loaded?.path === fontPath ? loaded.family : fallback;
+}
+
+function LayerTextCanvas({
+  text,
+  family,
+}: {
+  text: LayerTextSettings;
+  family: string;
+}): React.JSX.Element {
+  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+
+  React.useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let alive = true;
+    const draw = (): void => {
+      if (!alive) return;
+      drawTextLayer(canvas, text, family);
+    };
+    draw();
+    void document.fonts.ready.then(draw).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [text, family]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-label="文字图层预览"
+      className="pointer-events-none size-full object-fill"
+    />
+  );
+}
+
+interface LayerNodeProps {
+  layer: LayerSpec;
+  sheet: boolean;
+  canvasAspect: number;
+  selected: boolean;
+  layerBusy: boolean;
+  onBeginDrag: (
+    event: React.PointerEvent<HTMLElement>,
+    layer: LayerSpec,
+    mode: DragMode,
+  ) => void;
+}
+
+function LayerNode({
+  layer,
+  sheet,
+  canvasAspect,
+  selected,
+  layerBusy,
+  onBeginDrag,
+}: LayerNodeProps): React.JSX.Element {
+  const family = useTextFamily(layer);
+  const isText = layer.kind === "text" && Boolean(layer.text);
+  const layerAspect =
+    isText && layer.text ? textLayerAspect(layer.text, family) : layer.aspect;
+  const rect = layerUvRect({
+    lon: layer.lon,
+    lat: layer.lat,
+    widthDeg: layer.widthDeg,
+    aspect: layerAspect,
+    canvasAspect,
+    wrap: !sheet,
+  });
+  const offsets = sheet ? [0] : wrapOffsets(rect);
+  const scaleX = layer.flipH ? -1 : 1;
+  const scaleY = layer.flipV ? -1 : 1;
+  const transform = `rotate(${String(layer.rotation)}deg) scaleX(${String(scaleX)}) scaleY(${String(scaleY)})`;
+
+  return (
+    <>
+      {offsets.map((offset) => {
+        const box = layerBoxPercent(rect, offset);
+        const primary = offset === 0;
+        return (
+          <div
+            key={`${layer.id}:${String(offset)}`}
+            data-layer-id={layer.id}
+            data-layer-primary={primary ? "true" : "false"}
+            data-selected={selected ? "true" : "false"}
+            className={cn(
+              "absolute touch-none",
+              layerBusy ? "cursor-wait" : "cursor-move",
+            )}
+            style={{
+              left: `${String(box.left)}%`,
+              top: `${String(box.top)}%`,
+              width: `${String(box.width)}%`,
+              height: `${String(box.height)}%`,
+              transform,
+              transformOrigin: "50% 50%",
+              opacity: layer.opacity,
+              mixBlendMode: layer.blend,
+            }}
+            onPointerDown={(event) => {
+              onBeginDrag(event, layer, "move");
+            }}
+          >
+            {isText && layer.text ? (
+              <LayerTextCanvas text={layer.text} family={family} />
+            ) : (
+              <img
+                src={layer.imageUrl}
+                alt={layer.name}
+                draggable={false}
+                className="pointer-events-none size-full object-fill"
+              />
+            )}
+            {primary && selected ? (
+              <div className="pointer-events-none absolute inset-0 border border-primary">
+                {(["nw", "ne", "se", "sw"] as const).map((corner) => (
+                  <span
+                    key={corner}
+                    role="presentation"
+                    onPointerDown={(event) => {
+                      onBeginDrag(event, layer, "scale");
+                    }}
+                    style={{
+                      ...HANDLE_POSITIONS[corner],
+                      cursor: CORNER_CURSORS[corner],
+                    }}
+                    className="pointer-events-auto absolute size-2.5 rounded-[2px] border border-primary bg-background shadow"
+                  />
+                ))}
+                <button
+                  type="button"
+                  aria-label="旋转图层（按住 Shift 吸附 15°）"
+                  title="旋转（Shift 吸附 15°）"
+                  onPointerDown={(event) => {
+                    onBeginDrag(event, layer, "rotate");
+                  }}
+                  style={{ top: -30 }}
+                  className="pointer-events-auto absolute left-1/2 flex size-6 -translate-x-1/2 cursor-grab items-center justify-center rounded-full border border-primary bg-background text-primary shadow active:cursor-grabbing"
+                >
+                  <RotateCw className="size-3" aria-hidden="true" />
+                </button>
+                <span
+                  className="absolute left-1/2 -translate-x-1/2 rounded-[2px] bg-primary"
+                  style={{ top: -6, width: 1, height: 6 }}
+                  aria-hidden="true"
+                />
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 /** 把画布（按宽高比 aspect）贴合可用区域（保留 12px 内边距）。 */
@@ -450,93 +623,19 @@ export function LayerEditorCanvas(): React.JSX.Element {
               </div>
             ) : null}
 
-            {layers.map((layer) => {
-              if (!layer.visible) return null;
-              const rect = layerUvRect({
-                lon: layer.lon,
-                lat: layer.lat,
-                widthDeg: layer.widthDeg,
-                aspect: layer.aspect,
-                canvasAspect: aspect,
-                wrap: !sheet,
-              });
-              const offsets = sheet ? [0] : wrapOffsets(rect);
-              const selected = layer.id === selectedLayerId;
-              const scaleX = layer.flipH ? -1 : 1;
-              const scaleY = layer.flipV ? -1 : 1;
-              const transform = `rotate(${String(layer.rotation)}deg) scaleX(${String(scaleX)}) scaleY(${String(scaleY)})`;
-              return offsets.map((offset) => {
-                const box = layerBoxPercent(rect, offset);
-                const primary = offset === 0;
-                return (
-                  <div
-                    key={`${layer.id}:${String(offset)}`}
-                    data-layer-id={layer.id}
-                    data-layer-primary={primary ? "true" : "false"}
-                    data-selected={selected ? "true" : "false"}
-                    className={cn(
-                      "absolute touch-none",
-                      layerBusy ? "cursor-wait" : "cursor-move",
-                    )}
-                    style={{
-                      left: `${String(box.left)}%`,
-                      top: `${String(box.top)}%`,
-                      width: `${String(box.width)}%`,
-                      height: `${String(box.height)}%`,
-                      transform,
-                      transformOrigin: "50% 50%",
-                      opacity: layer.opacity,
-                      mixBlendMode: layer.blend,
-                    }}
-                    onPointerDown={(event) => {
-                      beginDrag(event, layer, "move");
-                    }}
-                  >
-                    <img
-                      src={layer.imageUrl}
-                      alt={layer.name}
-                      draggable={false}
-                      className="pointer-events-none size-full object-fill"
-                    />
-                    {primary && selected ? (
-                      <div className="pointer-events-none absolute inset-0 border border-primary">
-                        {(["nw", "ne", "se", "sw"] as const).map((corner) => (
-                          <span
-                            key={corner}
-                            role="presentation"
-                            onPointerDown={(event) => {
-                              beginDrag(event, layer, "scale");
-                            }}
-                            style={{
-                              ...HANDLE_POSITIONS[corner],
-                              cursor: CORNER_CURSORS[corner],
-                            }}
-                            className="pointer-events-auto absolute size-2.5 rounded-[2px] border border-primary bg-background shadow"
-                          />
-                        ))}
-                        <button
-                          type="button"
-                          aria-label="旋转图层（按住 Shift 吸附 15°）"
-                          title="旋转（Shift 吸附 15°）"
-                          onPointerDown={(event) => {
-                            beginDrag(event, layer, "rotate");
-                          }}
-                          style={{ top: -30 }}
-                          className="pointer-events-auto absolute left-1/2 flex size-6 -translate-x-1/2 cursor-grab items-center justify-center rounded-full border border-primary bg-background text-primary shadow active:cursor-grabbing"
-                        >
-                          <RotateCw className="size-3" aria-hidden="true" />
-                        </button>
-                        <span
-                          className="absolute left-1/2 -translate-x-1/2 rounded-[2px] bg-primary"
-                          style={{ top: -6, width: 1, height: 6 }}
-                          aria-hidden="true"
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              });
-            })}
+            {layers.map((layer) =>
+              layer.visible ? (
+                <LayerNode
+                  key={layer.id}
+                  layer={layer}
+                  sheet={sheet}
+                  canvasAspect={aspect}
+                  selected={layer.id === selectedLayerId}
+                  layerBusy={layerBusy}
+                  onBeginDrag={beginDrag}
+                />
+              ) : null,
+            )}
 
             {layers.length === 0 ? (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

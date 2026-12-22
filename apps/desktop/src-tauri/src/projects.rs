@@ -487,7 +487,7 @@ pub fn project_save(app: AppHandle, request: SaveProjectRequest) -> Result<Proje
                 .unwrap_or_else(|| "png".to_string());
             let rel = format!("cover.{ext}");
             fs::copy(src, dir.join(&rel))
-                .map_err(|err| format!("无法写入项目封面：{err}"))?;
+                .map_err(|err| format!("无法写入项目天空图：{err}"))?;
             cover_rel = Some(rel);
         }
     }

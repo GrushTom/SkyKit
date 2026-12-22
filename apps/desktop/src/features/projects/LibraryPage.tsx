@@ -291,7 +291,7 @@ export function LibraryPage({
                 </span>
               </div>
               <div className="px-0.5">
-                <div className="text-xs font-medium text-foreground">新建封面</div>
+                <div className="text-xs font-medium text-foreground">新建天空</div>
                 <div className="text-[11px] text-muted-foreground">选择比例和工作区</div>
               </div>
             </button>

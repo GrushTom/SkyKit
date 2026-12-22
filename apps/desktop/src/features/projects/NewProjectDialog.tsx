@@ -129,7 +129,7 @@ export function NewProjectDialog({
             新建项目
           </DialogTitle>
           <DialogDescription>
-            命名并选择封面比例；进入工作台后导入或随机一张天空图开始创作。
+            命名并选择天空比例；进入工作台后导入或随机一张天空图开始创作。
           </DialogDescription>
         </DialogHeader>
         <NewProjectForm

@@ -57,6 +57,7 @@ import {
   type SkySettings,
   type TaskKind,
   type TaskState,
+  type WorkspaceSnapshot,
 } from "./types";
 
 /** 随机出图对话框状态（一次性交互，不落盘）。 */
@@ -243,6 +244,13 @@ interface WorkspaceState {
   layerBusy: boolean;
   layerError: string | null;
   pendingImport: PendingImport | null;
+
+  /** 导出当前工作区到项目保存快照（剥离 asset URL，由 Rust 复制并转相对路径）。 */
+  exportSnapshot: () => WorkspaceSnapshot;
+  /** 新建项目：重置工作区为空白编辑会话（保留工作目录与界面布局偏好）。 */
+  newProjectSession: () => void;
+  /** 打开本地项目：还原快照、重新授权素材并刷新预览。 */
+  loadSnapshot: (snapshot: Partial<WorkspaceSnapshot>) => Promise<void>;
 
   initialize: () => Promise<void>;
   importFromDialog: () => Promise<void>;
@@ -448,6 +456,196 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       layerBusy: false,
       layerError: null,
       pendingImport: null,
+
+      exportSnapshot: () => {
+        const state = get();
+        const stripLayers = (layers: readonly LayerSpec[]): LayerSpec[] =>
+          cloneLayers(layers).map((layer) => ({ ...layer, imageUrl: "" }));
+        return {
+          version: 1,
+          imagePath: state.imagePath,
+          originalPath: state.originalPath,
+          layerBasePath: state.layerBasePath,
+          sheetBasePath: state.sheetBasePath,
+          layers: stripLayers(state.layers),
+          appliedLayers: stripLayers(state.appliedLayers),
+          selectedLayerId: state.selectedLayerId,
+          layerHistory: state.layerHistory.map((entry) => ({
+            ...entry,
+            layers: stripLayers(entry.layers),
+          })),
+          historyIndex: state.historyIndex,
+          layerSpace: state.layerSpace,
+          kind: state.kind,
+          faceSize: state.faceSize,
+          sky: { ...state.sky },
+          pack: { ...state.pack },
+          adjusted: state.adjusted,
+          lastAction: state.lastAction,
+        };
+      },
+
+      newProjectSession: () => {
+        if (recolorTimer) {
+          clearTimeout(recolorTimer);
+          recolorTimer = null;
+        }
+        recolorSeq += 1;
+        const workDir = get().workDir;
+        set({
+          imagePath: null,
+          imageUrl: null,
+          imageLoading: false,
+          inspect: null,
+          originalPath: null,
+          adjusted: false,
+          kind: "auto",
+          faceSize: 1024,
+          sky: { ...DEFAULT_SKY },
+          pack: {
+            ...DEFAULT_PACK,
+            outputDir: workDir ? `${workDir}\\output` : "",
+          },
+          recolor: { ...IDLE_RECOLOR },
+          randomImage: { ...IDLE_RANDOM },
+          ctsExport: null,
+          convert: null,
+          skyUrl: null,
+          faceUrls: {},
+          plan: null,
+          planError: null,
+          build: null,
+          task: IDLE_TASK,
+          lastAction: null,
+          layers: [],
+          appliedLayers: [],
+          layerBasePath: null,
+          layerBaseUrl: null,
+          layerSpace: "panorama",
+          sheetBasePath: null,
+          sheetBaseUrl: null,
+          selectedLayerId: null,
+          layerHistory: [],
+          historyIndex: -1,
+          layerBusy: false,
+          layerError: null,
+          pendingImport: null,
+        });
+      },
+
+      loadSnapshot: async (snapshot) => {
+        if (recolorTimer) {
+          clearTimeout(recolorTimer);
+          recolorTimer = null;
+        }
+        recolorSeq += 1;
+        const resolveAsset = async (
+          path: string | null | undefined,
+        ): Promise<{ path: string | null; url: string | null }> => {
+          if (!path) return { path: null, url: null };
+          try {
+            await allowAssetPath(path);
+            return { path, url: await toAssetUrl(path) };
+          } catch {
+            return { path, url: null };
+          }
+        };
+        const rebuildLayers = async (
+          layers: readonly LayerSpec[] | undefined,
+        ): Promise<LayerSpec[]> => {
+          const result: LayerSpec[] = [];
+          for (const layer of layers ?? []) {
+            let imageUrl = "";
+            if (layer.path) {
+              try {
+                await allowAssetPath(layer.path);
+                imageUrl = await toAssetUrl(layer.path);
+              } catch {
+                imageUrl = "";
+              }
+            }
+            result.push({
+              ...layer,
+              edge: { ...DEFAULT_LAYER_EDGE, ...layer.edge },
+              imageUrl,
+            });
+          }
+          return result;
+        };
+
+        const image = await resolveAsset(snapshot.imagePath);
+        const base = await resolveAsset(snapshot.layerBasePath);
+        const sheet = await resolveAsset(snapshot.sheetBasePath);
+        const layers = await rebuildLayers(snapshot.layers);
+        const appliedLayers = await rebuildLayers(snapshot.appliedLayers);
+        const layerHistory: LayerHistoryEntry[] = [];
+        for (const entry of snapshot.layerHistory ?? []) {
+          layerHistory.push({
+            ...entry,
+            layers: await rebuildLayers(entry.layers),
+          });
+        }
+        const workDir = get().workDir;
+        const pack = {
+          ...DEFAULT_PACK,
+          ...snapshot.pack,
+          outputDir:
+            snapshot.pack?.outputDir || (workDir ? `${workDir}\\output` : ""),
+        };
+        set({
+          imagePath: image.path,
+          imageUrl: image.url,
+          imageLoading: false,
+          inspect: null,
+          kind: snapshot.kind ?? "auto",
+          faceSize: snapshot.faceSize ?? 1024,
+          sky: { ...DEFAULT_SKY, ...snapshot.sky },
+          pack,
+          convert: null,
+          skyUrl: null,
+          faceUrls: {},
+          plan: null,
+          planError: null,
+          build: null,
+          ctsExport: null,
+          originalPath: snapshot.originalPath ?? image.path,
+          adjusted: snapshot.adjusted === true,
+          task: IDLE_TASK,
+          randomImage: { ...IDLE_RANDOM },
+          recolor: { ...IDLE_RECOLOR },
+          lastAction: snapshot.lastAction ?? "项目已打开",
+          layers,
+          appliedLayers,
+          layerBasePath: base.path ?? image.path,
+          layerBaseUrl: base.url ?? image.url,
+          layerSpace: snapshot.layerSpace === "sheet" ? "sheet" : "panorama",
+          sheetBasePath: sheet.path,
+          sheetBaseUrl: sheet.url,
+          selectedLayerId: snapshot.selectedLayerId ?? null,
+          layerHistory,
+          historyIndex:
+            typeof snapshot.historyIndex === "number"
+              ? Math.min(snapshot.historyIndex, layerHistory.length - 1)
+              : layerHistory.length - 1,
+          layerBusy: false,
+          layerError: null,
+          pendingImport: null,
+        });
+        if (!image.path) return;
+        try {
+          const inspect = await requestResult<InspectInfo>("inspect_image", {
+            path: image.path,
+          });
+          set({ inspect });
+        } catch {
+          // 后端未就绪时仍保留已载入的图片路径，稍后用户操作会重新触发后端。
+        }
+        if (!isLayerDirty(get())) {
+          await get().convertImage({
+            preserveSheetBase: get().layerSpace === "sheet",
+          });
+        }
+      },
 
       initialize: async () => {
         if (get().initialized) return;

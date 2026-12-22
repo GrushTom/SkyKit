@@ -1,4 +1,4 @@
-import { expect, test as base } from "@playwright/test";
+import { expect as baseExpect, test as base, type Page } from "@playwright/test";
 
 /**
  * E2E 公共夹具。
@@ -19,4 +19,15 @@ export const test = base.extend({
   },
 });
 
-export { expect };
+/**
+ * 打开应用并经由「新建项目」流程进入编辑器工作台。
+ * 0.5.8 起应用启动先显示项目库，因此工作台相关用例都需要这一步。
+ */
+export async function gotoWorkspace(page: Page): Promise<void> {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建项目", exact: true }).first().click();
+  await page.getByRole("button", { name: "创建并进入" }).click();
+  await baseExpect(page.getByRole("button", { name: "导入图片" }).first()).toBeVisible();
+}
+
+export const expect = baseExpect;

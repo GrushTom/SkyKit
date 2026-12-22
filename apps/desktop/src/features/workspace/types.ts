@@ -534,6 +534,38 @@ export interface LayerHistoryEntry {
   applied: boolean;
 }
 
+/**
+ * 保存到本地项目（project.json → state）的工作区快照。
+ * 只包含可复原当前编辑画面的语义状态；预览贴图、任务进度等派生状态不落盘。
+ */
+export interface WorkspaceSnapshot {
+  version: 1;
+  imagePath: string | null;
+  originalPath: string | null;
+  layerBasePath: string | null;
+  sheetBasePath: string | null;
+  layers: LayerSpec[];
+  appliedLayers: LayerSpec[];
+  selectedLayerId: string | null;
+  layerHistory: LayerHistoryEntry[];
+  historyIndex: number;
+  layerSpace: LayerSpaceValue;
+  kind: ImageKindValue;
+  faceSize: FaceSize;
+  sky: SkySettings;
+  pack: PackSettingsState;
+  adjusted: boolean;
+  lastAction: string | null;
+}
+
+/** 保存 / 读取项目时的集合辅助：深拷贝图层数组。 */
+export function cloneLayerList(layers: readonly LayerSpec[]): LayerSpec[] {
+  return layers.map((layer) => ({
+    ...layer,
+    edge: { ...layer.edge },
+  }));
+}
+
 /** 把前端图层草稿转成 layers_compose 的请求对象（剥离渲染字段）。 */
 export function toLayerPayload(layer: LayerSpec): LayerPayload {
   return {

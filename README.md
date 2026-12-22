@@ -46,7 +46,7 @@
 
 SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定义天空（Custom Sky）材质包的制作：
 
-- **外壳**：Tauri 2（Rust）负责窗口、进程与文件对话框；
+- **外壳**：Tauri 2（Rust）负责窗口、进程、文件对话框、本地项目库与应用内更新；
 - **界面**：React + TypeScript + Vite + Tailwind CSS + shadcn/ui 风格组件，Zustand 管理卡片布局；
 - **图像核心**：Python（Pillow / NumPy）作为长驻 Sidecar，通过 JSON Lines 协议与界面通信；
 - **预览**：Three.js 渲染转换后的真实六面贴图。
@@ -62,6 +62,8 @@ SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定
 
 ![外观主题与自定义强调色](docs/screenshot_theme.png)
 
+- **项目库首屏**：打开应用先进入项目库，可新建、打开、搜索、排序、复制、删除与回收站恢复项目；`Ctrl+S` 或标题栏「保存」随时保存，保存结果以 Toast 提示。
+- **软件内更新**：标题栏更新按钮可检查 GitHub Release，支持手动 / 自动检查，发现新版本展示更新说明并可下载安装包一键更新。
 - **无边框外壳**：自绘标题栏承担拖动、品牌、项目链接与最小化 / 最大化 / 关闭三键，不依赖系统标题栏。
 - **卡片式工作台**：导入与图片、图片设置、天空参数、接缝诊断、资源包配置、导出六张卡片，可折叠、可在栏内换位、可跨栏迁移，也可 `↗` 浮出为独立浮窗（可拖动、可缩放、可一键归位）。
 - **双主题 + 自定义强调色**：深色 / 浅色 / 跟随系统，强调色支持色板与 Hex 直输，按钮、开关、聚焦描边、拖拽落点同步换色。
@@ -108,9 +110,22 @@ SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定
 - 导出：资源包 ZIP（可仅保留 ZIP）、天空总图 PNG、六面单独 PNG、配置文件；另有「按 CTS 方位导出六面」（`原名_bottom.png` … `原名_right.png`）。
 - 长任务显示阶段与进度，可取消；错误以可读中文提示，不清空已填参数。
 
+**项目库与保存**
+
+- 启动首屏为「项目库」：横幅标题 + 新建项目 / 刷新、保存位置设置条（选择文件夹，切换位置不移动旧项目）、我的项目网格（封面缩略图、比例与时间、当前标记、复制 / 删除）、搜索、排序与回收站（恢复 / 彻底删除 / 清空）。
+- 项目保存到本地项目根目录下的独立文件夹（默认 `%LOCALAPPDATA%\com.grushtom.skykit\projects`）：`project.json` + `cover.*` + `assets/*`，素材与图层复制进项目文件夹，非破坏性保存；`project.json` 只存相对路径，整个文件夹可迁移。
+- 标题栏提供「保存」与保存状态；`Ctrl+S` 快速保存；保存中 / 已保存 / 失败以 Toast 提示。
+- 打开项目恢复工作区（天空参数、资源包配置、图层、当前图片等）并切回「工作台」。
+
+**软件内更新**
+
+- 标题栏更新按钮打开「检查更新」对话框：当前版本、更新方式（手动更新 / 自动检查，持久化）、当前状态与 GitHub Release 内容。
+- 检查通过 GitHub API 拉取最新 Release；有新版本时展示标题、版本号、发布时间、正文与安装包，支持下载（显示进度）并静默安装后自动重启。
+- 更新方式默认「手动更新」——只有主动点击检查才访问 GitHub；「自动检查」在启动时检查一次，且仅在发现新版时弹出对话框。
+
 ## 安装（最终用户）
 
-1. 从 [Releases](https://github.com/GrushTom/mcSkyOverlayMaker/releases) 下载 `SkyKit_0.5.4_x64-setup.exe`。
+1. 从 [Releases](https://github.com/GrushTom/SkyKit/releases) 下载 `SkyKit_0.5.8_x64-setup.exe`。
 2. 双击安装（按用户安装，无需管理员权限），默认目录 `%LOCALAPPDATA%\SkyKit`。
 3. 从开始菜单启动「SkyKit」。
 
@@ -125,7 +140,7 @@ SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `SkyKit_0.5.4_x64-setup.exe` | 20,017,778 B | `5E7D19E158E54A90BC20264684ACBBA39F38805B88AEDA873FD40B502D241741` |
+| `SkyKit_0.5.8_x64-setup.exe` | 20,121,089 B | `57B2A36645AB2ABA9C5BDFB745BD8211895D52799C761673CF0E4F06E206FDBA` |
 
 **卸载**：设置 → 应用 → 「SkyKit」→ 卸载。用户数据（`%LOCALAPPDATA%\com.grushtom.skykit`）不会被删除。
 
@@ -135,6 +150,7 @@ SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定
 
 ## 快速上手
 
+0. **项目库**：启动后先在项目库新建项目（填名称、选比例），或打开已有项目；编辑中随时按 `Ctrl+S` 或标题栏「保存」保存到本地项目库。
 1. **导入图片**：把图片拖进窗口任意位置，点工具栏「导入图片」，或者点「随机出图」先随机取一张（满意再点「就这张」）。
 2. **确认类型**：识别结果会写入「图片设置」卡片的「图片类型」；比例不符时会自动打开「图片调整」让你框选或缩放。
 3. **调参数**：「图片设置」选单面分辨率；「天空参数」按需调整混合模式与昼夜淡入淡出（保持默认也能出可用的包）。
@@ -352,13 +368,17 @@ mcSkyPack/
 ├─ apps/
 │  └─ desktop/                    # SkyKit 桌面端
 │     ├─ src/                     # React + TypeScript 前端
-│     │  ├─ App.tsx               # 无边框外壳：标题栏、工具栏、卡片工作区
+│     │  ├─ App.tsx               # 无边框外壳：标题栏、工具栏、标签页、Toast
 │     │  ├─ components/ui/        # shadcn/ui 风格基础组件
+│     │  ├─ features/projects/    # 项目库首屏：卡片网格、新建 / 回收站 / 保存
+│     │  ├─ features/update/      # 应用内更新对话框与状态
 │     │  ├─ features/workspace/   # 工作台：卡片、停靠逻辑、预览、检查器
 │     │  │  └─ dock-store.ts      # 卡片布局（拖拽 / 折叠 / 浮出 / 持久化）
-│     │  ├─ lib/                  # backend 桥接、强调色派生、three.js 预览
+│     │  ├─ lib/                  # backend / desktop 桥接、强调色派生、three.js 预览
 │     │  └─ styles.css            # 唯一样式入口与设计 Token
-│     ├─ src-tauri/               # Tauri 2 外壳（Rust）：窗口、Sidecar、命令、打包
+│     ├─ src-tauri/               # Tauri 2 外壳（Rust）：窗口、Sidecar、项目库、更新、命令、打包
+│     │  ├─ src/projects.rs       # 项目库读写、回收站、素材副本
+│     │  ├─ src/update.rs         # GitHub Release 检查、curl 下载、静默安装
 │     │  └─ icons/                # 应用图标（桌面 / 安装包）
 │     └─ e2e/                     # Playwright 冒烟用例
 ├─ python-backend/                # 无 Qt 的 Python Core（算法 + JSON Lines 协议 + CLI）
@@ -388,10 +408,10 @@ pnpm dev                                       # 仅启动 Vite（浏览器预�
 pnpm --filter @skykit/desktop tauri dev        # 启动桌面开发窗口
 pnpm --filter @skykit/desktop typecheck        # tsc --noEmit
 pnpm --filter @skykit/desktop lint             # ESLint
-pnpm --filter @skykit/desktop test:unit        # Vitest（8 个文件 / 55 用例）
-pnpm --filter @skykit/desktop test:e2e         # Playwright（系统 Edge，6 用例）
+pnpm --filter @skykit/desktop test:unit        # Vitest（13 个文件 / 116 用例）
+pnpm --filter @skykit/desktop test:e2e         # Playwright（系统 Edge，13 用例）
 pnpm --filter @skykit/desktop tauri build      # 生产构建 + NSIS 安装包
-cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml   # Rust 集成测试（7 个）
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml   # Rust 单元测试（13 个）
 ```
 
 Python 侧：
@@ -434,7 +454,15 @@ python -m sky_backend adjust  -i "D:\some\pano.png" -o out\crop.png --mode crop 
   `MCSKY_*` 前缀是历史兼容名，改名会静默打断降级路径，故保留。
 - **前端只走 Tauri 命令/事件**：`health`、`backend_status`、`backend_start`、`backend_restart`、
   `backend_stop`、`backend_request(method, params?, timeoutMs?)`、`cancel_task(taskId)`；
+  项目库 `project_root_get/set/list/get/save/delete/duplicate/trash_list/restore/purge/trash_empty`；
+  应用内更新 `update_check/update_download/update_install` 与事件 `update-progress`；
   事件通道 `backend://status`、`backend://event`、`backend://log`、`backend://malformed`。
+- **项目库**：项目以文件夹保存到项目根目录（默认 `%LOCALAPPDATA%\com.grushtom.skykit\projects`，
+  可在项目库切换并记录于 `projects-settings.json`）：`project.json` + `cover.*` + `assets/*`；`project.json`
+  只存相对路径，读取时还原绝对路径；删除进入根目录 `.trash`，可恢复或彻底删除。
+- **应用内更新**：Rust 侧复用系统 `curl.exe` 访问固定仓库 `GrushTom/SkyKit` 的 GitHub Release API 并下载
+  `*-setup.exe` 到 `%LOCALAPPDATA%\com.grushtom.skykit\updates`，校验路径白名单后以 `/S` 静默安装并重启当前程序；
+  浏览器预览模式提示仅桌面应用可用。
 - **关闭语义**：关窗先发协议 `shutdown` 并等待退出，超时才强制结束，不留孤儿进程；后端异常退出进入
   `crashed` 状态，可「重启后端」恢复。
 - **安全配置**：`capabilities/default.json` 只授予 `core:default` 与 `dialog:default`；`asset:` 协议仅允许
@@ -444,8 +472,8 @@ python -m sky_backend adjust  -i "D:\some\pano.png" -o out\crop.png --mode crop 
   这些约定影响游戏内朝向，不属于可自由调整的视觉细节。渲染器在 `apps/desktop/src/lib/sky-preview.ts`，
   Three.js 动态加载，不进入首屏包。
 - **持久化**：卡片布局 `localStorage["skykit-dock-layout-v1"]`、强调色 `localStorage["skykit-accent"]`、
-  主题 `localStorage["mcsky-theme"]`、工作区设置 `localStorage["mcsky-workspace"]`（后两者为历史键名，
-  改名会丢用户设置）。
+  主题 `localStorage["mcsky-theme"]`、工作区设置 `localStorage["mcsky-workspace"]`、更新方式
+  `localStorage["skykit-update-mode"]`（主题与工作区为历史键名，改名会丢用户设置）；项目本身存放于项目库根目录。
 
 ## 打包与发布
 

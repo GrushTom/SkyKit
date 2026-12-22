@@ -7,6 +7,8 @@
 //! - 应用退出时统一关闭 Sidecar，避免孤儿进程。
 
 mod backend;
+mod projects;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -282,7 +284,21 @@ pub fn run() {
             prepare_work_dir,
             allow_asset_path,
             reveal_path,
-            open_external_url
+            open_external_url,
+            projects::project_root_get,
+            projects::project_root_set,
+            projects::project_list,
+            projects::project_get,
+            projects::project_save,
+            projects::project_delete,
+            projects::project_trash_list,
+            projects::project_restore,
+            projects::project_purge,
+            projects::project_trash_empty,
+            projects::project_duplicate,
+            update::update_check,
+            update::update_download,
+            update::update_install
         ])
         .build(tauri::generate_context!())
         .expect("Tauri 应用启动失败")

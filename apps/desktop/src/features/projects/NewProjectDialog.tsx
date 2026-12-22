@@ -15,10 +15,8 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 const RATIOS = [
-  { value: "16:9", label: "16:9", hint: "宽屏" },
   { value: "2:1", label: "2:1", hint: "全景天空" },
-  { value: "4:3", label: "4:3", hint: "经典" },
-  { value: "1:1", label: "1:1", hint: "方形" },
+  { value: "3:2", label: "3:2", hint: "六面贴图" },
 ] as const;
 
 function NewProjectForm({
@@ -29,7 +27,7 @@ function NewProjectForm({
   onCreate: (name: string, ratio: string) => Promise<void> | void;
 }): React.JSX.Element {
   const [name, setName] = React.useState("我的天空项目");
-  const [ratio, setRatio] = React.useState("16:9");
+  const [ratio, setRatio] = React.useState("2:1");
   const [creating, setCreating] = React.useState(false);
 
   const handleSubmit = async (): Promise<void> => {
@@ -68,7 +66,7 @@ function NewProjectForm({
 
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs">画布比例</Label>
-        <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="画布比例">
+        <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="画布比例">
           {RATIOS.map((item) => (
             <button
               key={item.value}

@@ -101,7 +101,7 @@ export const useProjectsStore = create<ProjectsState>()((set, get) => ({
 
   currentId: null,
   currentName: "未命名项目",
-  currentRatio: "16:9",
+  currentRatio: "2:1",
 
   saveStatus: "idle",
   saveMessage: null,
@@ -167,7 +167,7 @@ export const useProjectsStore = create<ProjectsState>()((set, get) => ({
     set({
       currentId: null,
       currentName: name.trim() || "未命名项目",
-      currentRatio: ratio || "16:9",
+      currentRatio: ratio || "2:1",
       saveStatus: "idle",
       saveMessage: null,
     });

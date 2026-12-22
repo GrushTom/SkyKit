@@ -140,7 +140,7 @@ SkyKit 是一个 Windows 桌面工具，用一条流水线完成 OptiFine 自定
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `SkyKit_0.5.8_x64-setup.exe` | 20,124,090 B | `20F1FC374149A228E864A1D1109B5B63CA648C010E2D123540A80B7556DE51D4` |
+| `SkyKit_0.5.8_x64-setup.exe` | 20,124,950 B | `A4E65E3C5AF8574FB9714FA3F58AC524F7866EE0C43CA4365157D5C4F07FB9EF` |
 
 **卸载**：设置 → 应用 → 「SkyKit」→ 卸载。用户数据（`%LOCALAPPDATA%\com.grushtom.skykit`）不会被删除。
 

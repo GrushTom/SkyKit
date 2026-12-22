@@ -336,7 +336,7 @@ export function LibraryPage({
                     variant="outline"
                     className="pointer-events-none absolute bottom-2 right-2 bg-panel/85 font-mono text-[10px] backdrop-blur"
                   >
-                    {project.ratio || "16:9"}
+                    {project.ratio || "2:1"}
                   </Badge>
                   {openingId === project.id ? (
                     <span className="absolute inset-0 flex items-center justify-center bg-overlay/50 text-foreground">

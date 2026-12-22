@@ -28,6 +28,7 @@ import { WindowControls } from "@/components/window-controls";
 import { TourOverlay, shouldAutoStart, useOnboardingStore } from "@/features/onboarding";
 import { LibraryPage } from "@/features/projects/LibraryPage";
 import { useProjectsStore } from "@/features/projects/store";
+import { UnsavedChangesDialog } from "@/features/projects/UnsavedChangesDialog";
 import { UpdateDialog } from "@/features/update/UpdateDialog";
 import { useUpdateStore } from "@/features/update/store";
 import { useDockStore } from "@/features/workspace/dock-store";
@@ -60,6 +61,7 @@ function isPageKey(value: string): value is PageKey {
 export default function App(): React.JSX.Element {
   const [page, setPage] = useState<PageKey>("library");
   const [hasWorkspace, setHasWorkspace] = useState(false);
+  const [closePromptOpen, setClosePromptOpen] = useState(false);
   const resetDockLayout = useDockStore((state) => state.resetDockLayout);
   const startTour = useOnboardingStore((state) => state.start);
   const tourActive = useOnboardingStore((state) => state.active);
@@ -68,6 +70,7 @@ export default function App(): React.JSX.Element {
   const saveMessage = useProjectsStore((state) => state.saveMessage);
   const clearSaveMessage = useProjectsStore((state) => state.clearSaveMessage);
   const currentName = useProjectsStore((state) => state.currentName);
+  const dirty = useProjectsStore((state) => state.dirty);
   const refreshProjects = useProjectsStore((state) => state.refresh);
   const initializeUpdates = useUpdateStore((state) => state.initialize);
   const openUpdateDialog = useUpdateStore((state) => state.openDialog);
@@ -80,6 +83,36 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     void initializeUpdates();
   }, [initializeUpdates]);
+
+  // 拦截窗口关闭（自绘关闭键 / Alt+F4 / 任务栏关闭）：有未保存改动时先询问用户。
+  useEffect(() => {
+    if (!isTauriRuntime()) return undefined;
+    const lifecycle = { active: true };
+    let unlisten: (() => void) | undefined;
+    const isActive = (): boolean => lifecycle.active;
+
+    const register = async (): Promise<void> => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        if (!isActive()) return;
+        const off = await getCurrentWindow().onCloseRequested((event) => {
+          if (!useProjectsStore.getState().hasUnsavedChanges()) return;
+          event.preventDefault();
+          setClosePromptOpen(true);
+        });
+        if (!isActive()) off();
+        else unlisten = off;
+      } catch {
+        // 权限受限或非 Tauri 环境静默降级
+      }
+    };
+
+    void register();
+    return () => {
+      lifecycle.active = false;
+      unlisten?.();
+    };
+  }, []);
 
   // 保存结果以 Toast 短暂提示，随后清除消息
   useEffect(() => {
@@ -213,6 +246,15 @@ export default function App(): React.JSX.Element {
               >
                 {currentName}
               </span>
+              {dirty && saveStatus !== "saving" ? (
+                <Badge
+                  variant="outline"
+                  className="h-4.5 px-1.5 text-[10px] text-warning"
+                  title="有尚未保存到本地项目的修改"
+                >
+                  未保存
+                </Badge>
+              ) : null}
               <Tooltip label="重置所有卡片停靠位置与折叠状态">
                 <Button
                   variant="ghost"
@@ -335,6 +377,7 @@ export default function App(): React.JSX.Element {
 
       {/* 新手引导浮层（Portal 到 body，覆盖整个无边框窗口） */}
       {activePage === "workspace" ? <TourOverlay /> : null}
+      <UnsavedChangesDialog open={closePromptOpen} onOpenChange={setClosePromptOpen} />
       <UpdateDialog />
       <ToastProvider swipeDirection="right">
         <Toast

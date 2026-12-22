@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { useWorkspaceStore } from "@/features/workspace/store";
+import type { WorkspaceSnapshot } from "@/features/workspace/types";
 import { allowAssetPath, isTauriRuntime, pickDirectory, toAssetUrl } from "@/lib/backend";
 import {
   projectDelete,
@@ -58,6 +59,109 @@ async function hydrateTrash(item: TrashSummary): Promise<TrashCard> {
   return { ...item, coverUrl };
 }
 
+const AUTO_SAVE_DELAY_MS = 1200;
+
+/** 参与保存快照的工作区字段；其它运行态（进度、提示、后端句柄）变化不算项目改动。 */
+const TRACKED_WORKSPACE_KEYS = [
+  "imagePath",
+  "originalPath",
+  "layerBasePath",
+  "sheetBasePath",
+  "layers",
+  "appliedLayers",
+  "selectedLayerId",
+  "layerHistory",
+  "historyIndex",
+  "layerSpace",
+  "kind",
+  "faceSize",
+  "sky",
+  "pack",
+  "adjusted",
+] as const;
+
+let baselineSignature: string | null = null;
+let suppressTracking = false;
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let saveChain: Promise<boolean> = Promise.resolve(true);
+
+function snapshotSignature(snapshot: WorkspaceSnapshot): string {
+  // 状态栏文案（lastAction）不参与脏检查，避免“打开目录失败”等提示触发自动保存。
+  return JSON.stringify({ ...snapshot, lastAction: null });
+}
+
+function liveWorkspaceSignature(): string {
+  return snapshotSignature(useWorkspaceStore.getState().exportSnapshot());
+}
+
+function cancelAutoSaveTimer(): void {
+  if (autoSaveTimer !== null) {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+}
+
+function scheduleAutoSave(): void {
+  cancelAutoSaveTimer();
+  autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null;
+    const projects = useProjectsStore.getState();
+    if (!projects.currentId || !projects.hasUnsavedChanges()) return;
+    void projects.saveProject({ silent: true });
+  }, AUTO_SAVE_DELAY_MS);
+}
+
+function resetProjectBaseline(): void {
+  cancelAutoSaveTimer();
+  baselineSignature = liveWorkspaceSignature();
+  useProjectsStore.setState({ dirty: false });
+}
+
+async function performSave(silent: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    useProjectsStore.setState({
+      saveStatus: "error",
+      saveMessage: "浏览器预览模式无法保存到本地项目库",
+    });
+    return false;
+  }
+  if (silent && !useProjectsStore.getState().hasUnsavedChanges()) return true;
+
+  const snapshot = useWorkspaceStore.getState().exportSnapshot();
+  const savedSignature = snapshotSignature(snapshot);
+  const { currentId, currentName, currentRatio } = useProjectsStore.getState();
+  useProjectsStore.setState({
+    saveStatus: "saving",
+    saveMessage: silent ? null : "正在保存项目…",
+  });
+  try {
+    const summary = await projectSave({
+      id: currentId,
+      name: currentName,
+      ratio: currentRatio,
+      coverSource: snapshot.imagePath ?? snapshot.originalPath,
+      state: snapshot,
+    });
+    baselineSignature = savedSignature;
+    const dirty = useProjectsStore.getState().hasUnsavedChanges();
+    useProjectsStore.setState({
+      currentId: summary.id,
+      currentName: summary.name,
+      currentRatio: summary.ratio,
+      saveStatus: "saved",
+      saveMessage: silent ? null : `已保存「${summary.name}」`,
+      dirty,
+    });
+    await useProjectsStore.getState().refresh();
+    if (dirty) scheduleAutoSave();
+    else cancelAutoSaveTimer();
+    return true;
+  } catch (error) {
+    useProjectsStore.setState({ saveStatus: "error", saveMessage: messageOf(error) });
+    return false;
+  }
+}
+
 interface ProjectsState {
   initialized: boolean;
   loading: boolean;
@@ -74,6 +178,8 @@ interface ProjectsState {
 
   saveStatus: "idle" | "saving" | "saved" | "error";
   saveMessage: string | null;
+  /** 当前工作区是否存在尚未写入本地项目的改动（由工作区改动实时维护）。 */
+  dirty: boolean;
 
   initialize: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -81,7 +187,8 @@ interface ProjectsState {
   pickRoot: () => Promise<void>;
   createNew: (name: string, ratio: string) => Promise<void>;
   openProject: (id: string) => Promise<void>;
-  saveProject: () => Promise<boolean>;
+  hasUnsavedChanges: () => boolean;
+  saveProject: (options?: { silent?: boolean }) => Promise<boolean>;
   deleteProject: (id: string) => Promise<void>;
   duplicateProject: (id: string) => Promise<void>;
   restoreTrash: (trashName: string) => Promise<void>;
@@ -105,6 +212,7 @@ export const useProjectsStore = create<ProjectsState>()((set, get) => ({
 
   saveStatus: "idle",
   saveMessage: null,
+  dirty: false,
 
   initialize: async () => {
     if (get().initialized) return;
@@ -162,19 +270,26 @@ export const useProjectsStore = create<ProjectsState>()((set, get) => ({
   },
 
   createNew: async (name, ratio) => {
-    await useWorkspaceStore.getState().initialize();
-    useWorkspaceStore.getState().newProjectSession();
-    set({
-      currentId: null,
-      currentName: name.trim() || "未命名项目",
-      currentRatio: ratio || "2:1",
-      saveStatus: "idle",
-      saveMessage: null,
-    });
+    suppressTracking = true;
+    try {
+      await useWorkspaceStore.getState().initialize();
+      useWorkspaceStore.getState().newProjectSession();
+      set({
+        currentId: null,
+        currentName: name.trim() || "未命名项目",
+        currentRatio: ratio || "2:1",
+        saveStatus: "idle",
+        saveMessage: null,
+      });
+    } finally {
+      suppressTracking = false;
+    }
+    resetProjectBaseline();
   },
 
   openProject: async (id) => {
     set({ loading: true, error: null, saveMessage: null, saveStatus: "idle" });
+    suppressTracking = true;
     try {
       await useWorkspaceStore.getState().initialize();
       const doc = await projectGet(id);
@@ -185,51 +300,38 @@ export const useProjectsStore = create<ProjectsState>()((set, get) => ({
         currentName: doc.name,
         currentRatio: doc.ratio,
       });
+      resetProjectBaseline();
     } catch (error) {
       set({ loading: false, error: messageOf(error) });
       throw error;
+    } finally {
+      suppressTracking = false;
     }
   },
 
-  saveProject: async () => {
-    if (!isTauriRuntime()) {
-      set({
-        saveStatus: "error",
-        saveMessage: "浏览器预览模式无法保存到本地项目库",
-      });
-      return false;
-    }
-    const state = useWorkspaceStore.getState();
-    set({ saveStatus: "saving", saveMessage: "正在保存项目…" });
-    try {
-      const snapshot = state.exportSnapshot();
-      const summary = await projectSave({
-        id: get().currentId,
-        name: get().currentName,
-        ratio: get().currentRatio,
-        coverSource: snapshot.imagePath ?? snapshot.originalPath,
-        state: snapshot,
-      });
-      set({
-        currentId: summary.id,
-        currentName: summary.name,
-        currentRatio: summary.ratio,
-        saveStatus: "saved",
-        saveMessage: `已保存「${summary.name}」`,
-      });
-      await get().refresh();
-      return true;
-    } catch (error) {
-      set({ saveStatus: "error", saveMessage: messageOf(error) });
-      return false;
-    }
+  hasUnsavedChanges: () => {
+    if (baselineSignature === null) return false;
+    return liveWorkspaceSignature() !== baselineSignature;
+  },
+
+  saveProject: (options) => {
+    const silent = options?.silent === true;
+    const run = (): Promise<boolean> => performSave(silent);
+    const next = saveChain.then(run, run);
+    saveChain = next.then(
+      () => true,
+      () => false,
+    );
+    return next;
   },
 
   deleteProject: async (id) => {
     try {
       await projectDelete(id);
       if (get().currentId === id) {
-        set({ currentId: null });
+        cancelAutoSaveTimer();
+        baselineSignature = null;
+        set({ currentId: null, dirty: false });
       }
       await get().refresh();
       await get().refreshTrash();
@@ -279,3 +381,14 @@ export const useProjectsStore = create<ProjectsState>()((set, get) => ({
     set({ saveMessage: null });
   },
 }));
+
+// 工作区任何会进入项目快照的改动都会实时标记为“未保存”；项目已保存到本地后，
+// 后续改动防抖自动保存，保证即使用户来不及手动 Ctrl+S 也不会丢项目。
+useWorkspaceStore.subscribe((state, previous) => {
+  if (suppressTracking) return;
+  const changed = TRACKED_WORKSPACE_KEYS.some((key) => state[key] !== previous[key]);
+  if (!changed) return;
+  const projects = useProjectsStore.getState();
+  if (!projects.dirty) useProjectsStore.setState({ dirty: true });
+  if (projects.currentId && baselineSignature !== null) scheduleAutoSave();
+});

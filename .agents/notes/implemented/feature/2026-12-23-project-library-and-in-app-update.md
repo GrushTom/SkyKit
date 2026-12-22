@@ -48,10 +48,11 @@ Status: implemented
   - 启动默认页面由 `workspace` 改为 `library`，标题栏标签组新增「项目库」。
   - 顶部渐变横幅（标题、说明、新建项目 / 刷新、版本号徽章）；保存位置设置条
     （仅存本机、选择文件夹、切换不移动旧项目）；标题行「我的项目」计数、搜索框、排序
-    （最近编辑 / 名称 / 最早创建）、回收站入口；16:9 封面网格、当前标记、复制 / 删除。
+    （最近编辑 / 名称 / 最早创建）、回收站入口；项目卡片网格（天空缩略图）、当前标记、复制 / 删除。
   - 「新建项目」对话框填写名称与画布比例，创建工作区并切到「工作台」。
   - 保存：`Ctrl+S` 全局快捷键与标题栏「保存」按钮触发 `saveProject()`；保存状态写入
     `saveStatus/saveMessage`，App 顶部 Toast（成功主色 / 失败 destructive）短暂提示。
+  - 未保存保护（2026-12-23 追加）：`workspaceSignature` 对工作区导出快照做 JSON 签名，项目 store 订阅工作区变化维护 `dirty/hasUnsavedChanges`；标题栏显示「未保存」徽标。已打开 / 已首次保存的项目记录 `baselineSignature`，后续改动以 1 秒防抖调用静默 `saveProject()`，失败保留未保存状态。Tauri `onCloseRequested` 拦截有未保存改动的关闭，弹出 `UnsavedChangesDialog`（取消 / 不保存需确认 / 保存并退出），窗口关闭权限补齐 `core:window:allow-destroy`。新增 `projects/store.test.ts` 覆盖未保存新项目不自动保存、首次保存后自动保存、新建项目重置脏状态。
 - `src/features/update/store.ts` + `UpdateDialog.tsx`：
   - 更新方式「手动更新 / 自动检查」持久化到 `localStorage["skykit-update-mode"]`（默认手动）；
     手动模式仅在按钮/对话框触发时访问 GitHub，自动模式启动时检查一次且只在发现新版时弹窗。
@@ -83,6 +84,7 @@ Status: implemented
 - 代价：项目保存会复制素材副本，占用额外磁盘；更新依赖 `curl.exe` 与 NSIS 静默安装，仅支持
   Windows；更新安装会关闭并重启应用；`project.json` 字段与前端 `WorkspaceSnapshot` 结构需要
   同步演进（已通过 `rewrites_state_and_history_layer_paths` 单元测试锁定路径改写行为）。
+- 追加收益/代价：未保存退出提示避免误关丢失编辑；自动保存仅在项目已落盘后生效，避免在用户未选定保存位置前偷偷写文件；代价是签名计算随工作区状态变化运行、退出判断与保存共用同一快照导出逻辑，需保持 `WorkspaceSnapshot` 字段与项目文档同步。
 - 限制：0.5.8 本地版本尚未发布到 GitHub，更新检查会以已发布的 0.5.7 为最新版本，因此当前构建
   会显示「已是最新」；发布 0.5.8 后新用户才会收到更新提示。更新包未做数字签名 / 校验和验证，
   依赖 GitHub HTTPS 与固定下载路径白名单。

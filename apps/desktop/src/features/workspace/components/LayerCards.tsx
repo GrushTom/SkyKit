@@ -9,6 +9,7 @@ import {
   Layers,
   Redo2,
   Trash2,
+  Type,
   Undo2,
 } from "lucide-react";
 import * as React from "react";
@@ -34,6 +35,8 @@ import {
   type LayerBlendValue,
   type LayerSpec,
 } from "../types";
+
+import { TextLayerEditor } from "./TextLayerEditor";
 
 function SliderField({
   label,
@@ -111,6 +114,7 @@ export function LayersCardContent(): React.JSX.Element {
   const layerBusy = useWorkspaceStore((state) => state.layerBusy);
   const layerError = useWorkspaceStore((state) => state.layerError);
   const addLayerFromDialog = useWorkspaceStore((state) => state.addLayerFromDialog);
+  const addTextLayer = useWorkspaceStore((state) => state.addTextLayer);
   const removeLayer = useWorkspaceStore((state) => state.removeLayer);
   const updateLayer = useWorkspaceStore((state) => state.updateLayer);
   const updateLayerEdge = useWorkspaceStore((state) => state.updateLayerEdge);
@@ -151,25 +155,38 @@ export function LayersCardContent(): React.JSX.Element {
         <span className="text-[11px] text-muted-foreground">
           {sheet ? "六面图整图（3:2）" : "全景图（2:1）"} · 图层 {layers.length}/{MAX_LAYERS}
         </span>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="h-6 px-2 text-[11px]"
-          disabled={layerBusy || layers.length >= MAX_LAYERS}
-          onClick={() => {
-            void addLayerFromDialog();
-          }}
-          data-tour="layer-add"
-        >
-          <ImagePlus className="size-3" aria-hidden="true" />
-          添加图层
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-6 px-2 text-[11px]"
+            disabled={layerBusy || layers.length >= MAX_LAYERS}
+            onClick={() => {
+              void addLayerFromDialog();
+            }}
+            data-tour="layer-add"
+          >
+            <ImagePlus className="size-3" aria-hidden="true" />
+            添加图片
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-6 px-2 text-[11px]"
+            disabled={layerBusy || layers.length >= MAX_LAYERS}
+            onClick={addTextLayer}
+            data-tour="layer-add-text"
+          >
+            <Type className="size-3" aria-hidden="true" />
+            添加文字
+          </Button>
+        </div>
       </div>
 
       <div className="space-y-1.5">
         {topDown.length === 0 ? (
           <p className="rounded-md border border-dashed border-border bg-input/60 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
-            还没有图层。添加带透明通道的 PNG（人物剪影、月亮、浮空岛等）后，在预览区「图层」视图里拖动、缩放和旋转它们；支持 2:1 全景图与生成后的六面图整图（3:2）。
+            还没有图层。可添加带透明通道的 PNG（人物剪影、月亮、浮空岛等）或纯文字图层（支持本地字体与 PS 风格文字特效）；在预览区「图层」视图里拖动、缩放和旋转它们，支持 2:1 全景图与生成后的六面图整图（3:2）。
           </p>
         ) : null}
 
@@ -237,13 +254,17 @@ export function LayersCardContent(): React.JSX.Element {
                   <EyeOff className="size-3.5" aria-hidden="true" />
                 )}
               </button>
-              <span className="preview-checker size-7 shrink-0 overflow-hidden rounded-sm border border-border">
-                <img
-                  src={layer.imageUrl}
-                  alt=""
-                  draggable={false}
-                  className="size-full object-contain"
-                />
+              <span className="preview-checker flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-border">
+                {layer.kind === "text" ? (
+                  <Type className="size-3.5 text-primary" aria-hidden="true" />
+                ) : (
+                  <img
+                    src={layer.imageUrl}
+                    alt=""
+                    draggable={false}
+                    className="size-full object-contain"
+                  />
+                )}
               </span>
               <span className="min-w-0 flex-1 truncate" title={layer.name}>
                 {layer.name}
@@ -304,6 +325,10 @@ export function LayersCardContent(): React.JSX.Element {
 
       {selected ? (
         <>
+          {selected.kind === "text" && selected.text ? (
+            <TextLayerEditor layer={selected} />
+          ) : null}
+
           <div className="space-y-1.5 rounded-md border border-border/75 bg-muted/35 p-2.5">
             <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
               变换 · {selected.name}

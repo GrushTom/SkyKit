@@ -290,25 +290,53 @@ impl<'a> SaveCtx<'a> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("asset-{}", self.seq));
         let clean = sanitize_file_name(&raw_name);
-        let mut rel = format!("{ASSET_DIR}/{clean}");
-        if self.used.contains(&rel) {
-            let stem = Path::new(&clean)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "asset".to_string());
-            let ext = Path::new(&clean)
-                .extension()
-                .map(|s| format!(".{}", s.to_string_lossy()))
-                .unwrap_or_default();
-            rel = format!("{ASSET_DIR}/{}-{}{}", stem, self.seq, ext);
+        let stem = Path::new(&clean)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "asset".to_string());
+        let ext = Path::new(&clean)
+            .extension()
+            .map(|s| format!(".{}", s.to_string_lossy()))
+            .unwrap_or_default();
+        let mut suffix: Option<usize> = None;
+        loop {
+            let candidate = match suffix {
+                None => clean.clone(),
+                Some(n) => format!("{stem}-{n}{ext}"),
+            };
+            let rel = format!("{ASSET_DIR}/{candidate}");
+            if self.used.contains(&rel) {
+                self.seq += 1;
+                suffix = Some(self.seq);
+                continue;
+            }
+            let target = self.dir.join(&rel);
+            // 打开项目后工作区路径已指向项目 assets 内的副本：再次保存时源与目标同一文件，
+            // 直接复用，避免 Windows 上复制到自身触发共享冲突（os error 32）或清空文件。
+            let same_file = match (src.canonicalize(), target.canonicalize()) {
+                (Ok(src_canon), Ok(target_canon)) => src_canon == target_canon,
+                _ => false,
+            };
+            if same_file {
+                self.used.insert(rel.clone());
+                self.referenced.insert(rel.clone());
+                self.map.insert(source.to_string(), rel.clone());
+                return Ok(rel);
+            }
+            if target.exists() {
+                // 目标名已被旧版本素材占用且不是同一文件：改用递增后缀，避免覆盖仍被
+                // WebView 或图片解码器打开的旧文件；旧文件会在 prune 中按未引用清理。
+                self.seq += 1;
+                suffix = Some(self.seq);
+                continue;
+            }
+            fs::copy(src, &target)
+                .map_err(|err| format!("无法复制项目素材 {}：{err}", src.display()))?;
+            self.used.insert(rel.clone());
+            self.referenced.insert(rel.clone());
+            self.map.insert(source.to_string(), rel.clone());
+            return Ok(rel);
         }
-        let target = self.dir.join(&rel);
-        fs::copy(src, &target)
-            .map_err(|err| format!("无法复制项目素材 {}：{err}", src.display()))?;
-        self.used.insert(rel.clone());
-        self.referenced.insert(rel.clone());
-        self.map.insert(source.to_string(), rel.clone());
-        Ok(rel)
     }
 
     fn prune(&self) -> Result<(), String> {
@@ -485,10 +513,19 @@ pub fn project_save(app: AppHandle, request: SaveProjectRequest) -> Result<Proje
                 .map(|e| e.to_ascii_lowercase())
                 .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp"))
                 .unwrap_or_else(|| "png".to_string());
-            let rel = format!("cover.{ext}");
+            // 每次写入新的封面文件名再替换引用，避免 Windows 上覆盖被占用的旧封面。
+            let stamp = now_ms();
+            let mut rel = format!("cover-{stamp}.{ext}");
+            let mut n = 1usize;
+            while dir.join(&rel).exists() {
+                rel = format!("cover-{stamp}-{n}.{ext}");
+                n += 1;
+            }
             fs::copy(src, dir.join(&rel))
                 .map_err(|err| format!("无法写入项目天空图：{err}"))?;
-            cover_rel = Some(rel);
+            if let Some(old) = cover_rel.replace(rel) {
+                let _ = fs::remove_file(dir.join(old));
+            }
         }
     }
 
@@ -673,6 +710,38 @@ mod tests {
         assert_eq!(state["layers"][0]["path"], "assets/l1.png");
         assert_eq!(state["layers"][0]["imageUrl"], "");
         assert_eq!(state["layerHistory"][1]["layers"][0]["path"], "assets/l2.png");
+    }
+
+    #[test]
+    fn reuses_asset_already_inside_project_without_self_copy() {
+        let dir = std::env::temp_dir().join(format!("skykit-project-test-{}", now_ms()));
+        let assets = dir.join(ASSET_DIR);
+        fs::create_dir_all(&assets).unwrap();
+        let src = assets.join("sky.png");
+        fs::write(&src, b"sky-bytes").unwrap();
+
+        let mut ctx = SaveCtx::new(&dir);
+        let source = src.to_string_lossy().into_owned();
+        let first = ctx.store(&source).unwrap();
+        let second = ctx.store(&source).unwrap();
+        assert_eq!(first, "assets/sky.png");
+        assert_eq!(second, "assets/sky.png");
+        assert_eq!(fs::read(&src).unwrap(), b"sky-bytes");
+
+        ctx.prune().unwrap();
+        assert!(src.is_file());
+
+        let incoming_dir = dir.join("incoming");
+        fs::create_dir_all(&incoming_dir).unwrap();
+        let incoming = incoming_dir.join("sky.png");
+        fs::write(&incoming, b"new-sky").unwrap();
+        let mut next_ctx = SaveCtx::new(&dir);
+        let renamed = next_ctx.store(&incoming.to_string_lossy()).unwrap();
+        assert_ne!(renamed, "assets/sky.png");
+        assert_eq!(fs::read(&src).unwrap(), b"sky-bytes");
+        assert_eq!(fs::read(dir.join(&renamed)).unwrap(), b"new-sky");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

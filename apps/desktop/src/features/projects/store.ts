@@ -59,8 +59,6 @@ async function hydrateTrash(item: TrashSummary): Promise<TrashCard> {
   return { ...item, coverUrl };
 }
 
-const AUTO_SAVE_DELAY_MS = 1200;
-
 /** 参与保存快照的工作区字段；其它运行态（进度、提示、后端句柄）变化不算项目改动。 */
 const TRACKED_WORKSPACE_KEYS = [
   "imagePath",
@@ -80,9 +78,25 @@ const TRACKED_WORKSPACE_KEYS = [
   "adjusted",
 ] as const;
 
+/** 会产生离散用户事件的状态字段：异步结果或开关/下拉切换，变化后可直接触发自动保存。 */
+const EVENT_TRIGGER_KEYS = [
+  "imagePath",
+  "originalPath",
+  "layerBasePath",
+  "sheetBasePath",
+  "appliedLayers",
+  "layerSpace",
+  "kind",
+  "faceSize",
+  "adjusted",
+] as const;
+
+/** 历史记录（撤销/重做栈）字段：用户完成一次编辑步骤后才变化，是图层/参数提交的天然保存点。 */
+const HISTORY_TRIGGER_KEYS = ["layerHistory", "historyIndex"] as const;
+
 let baselineSignature: string | null = null;
 let suppressTracking = false;
-let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let autoSaveQueued = false;
 let saveChain: Promise<boolean> = Promise.resolve(true);
 
 function snapshotSignature(snapshot: WorkspaceSnapshot): string {
@@ -94,25 +108,39 @@ function liveWorkspaceSignature(): string {
   return snapshotSignature(useWorkspaceStore.getState().exportSnapshot());
 }
 
-function cancelAutoSaveTimer(): void {
-  if (autoSaveTimer !== null) {
-    clearTimeout(autoSaveTimer);
-    autoSaveTimer = null;
-  }
+/**
+ * 事件驱动的自动保存调度：不再用定时器轮询/防抖，只在真实用户事件或历史记录更新时触发。
+ * 用微任务合并同一次事件里的多条状态更新，避免重复保存。
+ */
+export function requestAutoSave(): void {
+  if (autoSaveQueued) return;
+  const projects = useProjectsStore.getState();
+  if (!projects.currentId || baselineSignature === null || !projects.dirty) return;
+  autoSaveQueued = true;
+  queueMicrotask(() => {
+    autoSaveQueued = false;
+    const current = useProjectsStore.getState();
+    if (!current.currentId || baselineSignature === null || !current.dirty) return;
+    void current.saveProject({ silent: true });
+  });
 }
 
-function scheduleAutoSave(): void {
-  cancelAutoSaveTimer();
-  autoSaveTimer = setTimeout(() => {
-    autoSaveTimer = null;
-    const projects = useProjectsStore.getState();
-    if (!projects.currentId || !projects.hasUnsavedChanges()) return;
-    void projects.saveProject({ silent: true });
-  }, AUTO_SAVE_DELAY_MS);
+/** 监听 UI 提交事件（点击、change、失焦），补齐不写历史记录的普通设置项自动保存。 */
+export function bindAutoSaveEvents(): () => void {
+  const onCommit = (): void => {
+    requestAutoSave();
+  };
+  window.addEventListener("click", onCommit);
+  window.addEventListener("change", onCommit);
+  window.addEventListener("focusout", onCommit);
+  return () => {
+    window.removeEventListener("click", onCommit);
+    window.removeEventListener("change", onCommit);
+    window.removeEventListener("focusout", onCommit);
+  };
 }
 
 function resetProjectBaseline(): void {
-  cancelAutoSaveTimer();
   baselineSignature = liveWorkspaceSignature();
   useProjectsStore.setState({ dirty: false });
 }
@@ -125,7 +153,7 @@ async function performSave(silent: boolean): Promise<boolean> {
     });
     return false;
   }
-  if (silent && !useProjectsStore.getState().hasUnsavedChanges()) return true;
+  if (silent && !useProjectsStore.getState().dirty) return true;
 
   const snapshot = useWorkspaceStore.getState().exportSnapshot();
   const savedSignature = snapshotSignature(snapshot);
@@ -152,9 +180,8 @@ async function performSave(silent: boolean): Promise<boolean> {
       saveMessage: silent ? null : `已保存「${summary.name}」`,
       dirty,
     });
-    await useProjectsStore.getState().refresh();
-    if (dirty) scheduleAutoSave();
-    else cancelAutoSaveTimer();
+    if (!silent) await useProjectsStore.getState().refresh();
+    if (dirty) requestAutoSave();
     return true;
   } catch (error) {
     useProjectsStore.setState({ saveStatus: "error", saveMessage: messageOf(error) });
@@ -329,7 +356,6 @@ export const useProjectsStore = create<ProjectsState>()((set, get) => ({
     try {
       await projectDelete(id);
       if (get().currentId === id) {
-        cancelAutoSaveTimer();
         baselineSignature = null;
         set({ currentId: null, dirty: false });
       }
@@ -383,12 +409,18 @@ export const useProjectsStore = create<ProjectsState>()((set, get) => ({
 }));
 
 // 工作区任何会进入项目快照的改动都会实时标记为“未保存”；项目已保存到本地后，
-// 后续改动防抖自动保存，保证即使用户来不及手动 Ctrl+S 也不会丢项目。
+// 不再使用定时器轮询：历史记录更新（图层操作提交/撤销/重做）或离散用户事件触发自动保存。
 useWorkspaceStore.subscribe((state, previous) => {
   if (suppressTracking) return;
   const changed = TRACKED_WORKSPACE_KEYS.some((key) => state[key] !== previous[key]);
   if (!changed) return;
   const projects = useProjectsStore.getState();
   if (!projects.dirty) useProjectsStore.setState({ dirty: true });
-  if (projects.currentId && baselineSignature !== null) scheduleAutoSave();
+  const historyChanged = HISTORY_TRIGGER_KEYS.some(
+    (key) => state[key] !== previous[key],
+  );
+  const eventChanged = EVENT_TRIGGER_KEYS.some(
+    (key) => state[key] !== previous[key],
+  );
+  if (historyChanged || eventChanged) requestAutoSave();
 });

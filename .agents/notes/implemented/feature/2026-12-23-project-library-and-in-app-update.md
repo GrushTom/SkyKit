@@ -52,7 +52,7 @@ Status: implemented
   - 「新建项目」对话框填写名称与画布比例，创建工作区并切到「工作台」。
   - 保存：`Ctrl+S` 全局快捷键与标题栏「保存」按钮触发 `saveProject()`；保存状态写入
     `saveStatus/saveMessage`，App 顶部 Toast（成功主色 / 失败 destructive）短暂提示。
-  - 未保存保护（2026-12-23 追加）：`workspaceSignature` 对工作区导出快照做 JSON 签名，项目 store 订阅工作区变化维护 `dirty/hasUnsavedChanges`；标题栏显示「未保存」徽标。已打开 / 已首次保存的项目记录 `baselineSignature`，后续改动以 1 秒防抖调用静默 `saveProject()`，失败保留未保存状态。Tauri `onCloseRequested` 拦截有未保存改动的关闭，弹出 `UnsavedChangesDialog`（取消 / 不保存需确认 / 保存并退出），窗口关闭权限补齐 `core:window:allow-destroy`。新增 `projects/store.test.ts` 覆盖未保存新项目不自动保存、首次保存后自动保存、新建项目重置脏状态。
+  - 未保存保护（2026-12-23 追加）：`workspaceSignature` 对工作区导出快照做 JSON 签名，项目 store 订阅工作区变化维护 `dirty/hasUnsavedChanges`；标题栏显示「未保存」徽标。已打开 / 已首次保存的项目记录 `baselineSignature`。后续改动采用**事件驱动的静默自动保存**（`requestAutoSave`，不使用定时器）：图层编辑在历史记录更新（`layerHistory` / `historyIndex` 变化，含新增步骤、撤销、重做）时触发；导入、图层应用等离散状态变化触发；普通设置项在 `bindAutoSaveEvents` 监听的 UI 提交事件（`click` / `change` / `focusout`）后触发；微任务合并同一事件内多次变更，静默保存跳过项目列表刷新，失败保留未保存状态。Tauri `onCloseRequested` 拦截有未保存改动的关闭，弹出 `UnsavedChangesDialog`（取消 / 不保存需确认 / 保存并退出），窗口关闭权限补齐 `core:window:allow-destroy`。`projects/store.test.ts` 覆盖未保存新项目不自动保存、拖拽中间态不保存而历史记录更新触发、撤销/重做触发、离散导入触发、普通设置项在提交事件后触发、新建项目重置脏状态。
 - `src/features/update/store.ts` + `UpdateDialog.tsx`：
   - 更新方式「手动更新 / 自动检查」持久化到 `localStorage["skykit-update-mode"]`（默认手动）；
     手动模式仅在按钮/对话框触发时访问 GitHub，自动模式启动时检查一次且只在发现新版时弹窗。
@@ -84,7 +84,7 @@ Status: implemented
 - 代价：项目保存会复制素材副本，占用额外磁盘；更新依赖 `curl.exe` 与 NSIS 静默安装，仅支持
   Windows；更新安装会关闭并重启应用；`project.json` 字段与前端 `WorkspaceSnapshot` 结构需要
   同步演进（已通过 `rewrites_state_and_history_layer_paths` 单元测试锁定路径改写行为）。
-- 追加收益/代价：未保存退出提示避免误关丢失编辑；自动保存仅在项目已落盘后生效，避免在用户未选定保存位置前偷偷写文件；代价是签名计算随工作区状态变化运行、退出判断与保存共用同一快照导出逻辑，需保持 `WorkspaceSnapshot` 字段与项目文档同步。
+- 追加收益/代价：未保存退出提示避免误关丢失编辑；自动保存仅在项目已落盘后生效，避免在用户未选定保存位置前偷偷写文件。事件驱动自动保存避免了拖拽等连续操作期间的定时检测与重复落盘；代价是新增离散状态字段或新的设置控件时必须同步接入触发路径（历史记录字段、`EVENT_TRIGGER_KEYS` 或 UI 提交事件），否则改动只标记未保存、需手动保存或退出时确认；签名计算随工作区状态变化运行、退出判断与保存共用同一快照导出逻辑，需保持 `WorkspaceSnapshot` 字段与项目文档同步。
 - 限制：0.5.8 本地版本尚未发布到 GitHub，更新检查会以已发布的 0.5.7 为最新版本，因此当前构建
   会显示「已是最新」；发布 0.5.8 后新用户才会收到更新提示。更新包未做数字签名 / 校验和验证，
   依赖 GitHub HTTPS 与固定下载路径白名单。

@@ -27,7 +27,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { WindowControls } from "@/components/window-controls";
 import { TourOverlay, shouldAutoStart, useOnboardingStore } from "@/features/onboarding";
 import { LibraryPage } from "@/features/projects/LibraryPage";
-import { useProjectsStore } from "@/features/projects/store";
+import { bindAutoSaveEvents, useProjectsStore } from "@/features/projects/store";
 import { UnsavedChangesDialog } from "@/features/projects/UnsavedChangesDialog";
 import { UpdateDialog } from "@/features/update/UpdateDialog";
 import { useUpdateStore } from "@/features/update/store";
@@ -83,6 +83,9 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     void initializeUpdates();
   }, [initializeUpdates]);
+
+  // 事件驱动自动保存：在 UI 提交事件（点击、change、失焦）后保存当前项目。
+  useEffect(() => bindAutoSaveEvents(), []);
 
   // 拦截窗口关闭（自绘关闭键 / Alt+F4 / 任务栏关闭）：有未保存改动时先询问用户。
   useEffect(() => {
@@ -217,6 +220,7 @@ export default function App(): React.JSX.Element {
                   variant="ghost"
                   size="sm"
                   aria-label="返回项目库"
+                  data-tour="project-library"
                   className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                   onClick={() => {
                     setPage("library");
@@ -232,6 +236,7 @@ export default function App(): React.JSX.Element {
                   variant="ghost"
                   size="sm"
                   aria-label="保存项目"
+                  data-tour="save-project"
                   className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                   disabled={saveStatus === "saving"}
                   onClick={saveNow}
@@ -315,6 +320,7 @@ export default function App(): React.JSX.Element {
                 variant="ghost"
                 size="icon"
                 aria-label="检查更新"
+                data-tour="update-check"
                 className="relative size-7 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                 onClick={openUpdateDialog}
               >

@@ -31,13 +31,19 @@ test.describe("新手引导", () => {
     await expect(overlay).toHaveAttribute("data-tour-step", "titlebar");
     await expect(page.getByRole("dialog")).toContainText("标题栏");
 
-    // 「下一步」顺序推进
+    // 「下一步」按新顺序推进：项目库 → 保存 → 软件内更新 → 工具栏
+    await page.getByRole("button", { name: "下一步" }).click();
+    await expect(overlay).toHaveAttribute("data-tour-step", "project-library");
+    await page.getByRole("button", { name: "下一步" }).click();
+    await expect(overlay).toHaveAttribute("data-tour-step", "save-project");
+    await page.getByRole("button", { name: "下一步" }).click();
+    await expect(overlay).toHaveAttribute("data-tour-step", "update-check");
     await page.getByRole("button", { name: "下一步" }).click();
     await expect(overlay).toHaveAttribute("data-tour-step", "toolbar");
 
     // 上一步可以回退
     await page.getByRole("button", { name: "上一步" }).click();
-    await expect(overlay).toHaveAttribute("data-tour-step", "titlebar");
+    await expect(overlay).toHaveAttribute("data-tour-step", "update-check");
   });
 
   test("Esc 结束引导后不再自动播放，可通过工具栏按钮重播", async ({ page }) => {

@@ -7,6 +7,7 @@
 //! - 应用退出时统一关闭 Sidecar，避免孤儿进程。
 
 mod backend;
+mod fonts;
 mod projects;
 mod update;
 
@@ -285,6 +286,7 @@ pub fn run() {
             allow_asset_path,
             reveal_path,
             open_external_url,
+            fonts::list_local_fonts,
             projects::project_root_get,
             projects::project_root_set,
             projects::project_list,

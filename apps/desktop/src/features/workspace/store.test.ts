@@ -389,7 +389,7 @@ describe("workspace store", () => {
     expect(backendMock.requestResult).not.toHaveBeenCalled();
   });
 
-  it("换色立即生成预览，并把换色结果作为当前图片", async () => {
+  it("换色只生成预览，不替换当前图片；点击确定后才应用", async () => {
     useWorkspaceStore.setState({
       imagePath: "C:\\img\\pano.png",
       originalPath: "C:\\img\\pano.png",
@@ -414,14 +414,21 @@ describe("workspace store", () => {
       strength: 1,
     });
 
-    const state = useWorkspaceStore.getState();
+    let state = useWorkspaceStore.getState();
     expect(state.recolor.open).toBe(true);
     expect(state.recolor.preview?.path).toBe(RECOLOR_PICK.path);
     expect(state.recolor.previewUrl).toBe(`asset://${RECOLOR_PICK.path}`);
-    // 换色结果成为工作图，3D / 2D 预览直接显示换色后的天空
+    // 预览阶段不改动当前工作图，用户的图层与历史仍然保留
+    expect(state.imagePath).toBe("C:\\img\\pano.png");
+    expect(state.originalPath).toBe("C:\\img\\pano.png");
+    expect(state.adjusted).toBe(false);
+
+    await useWorkspaceStore.getState().applyRecolor();
+    state = useWorkspaceStore.getState();
     expect(state.imagePath).toBe(RECOLOR_PICK.path);
     expect(state.originalPath).toBe("C:\\img\\pano.png");
     expect(state.adjusted).toBe(true);
+    expect(state.recolor.open).toBe(false);
   });
 
   it("换色参数变化后防抖一次，并从原图重算", async () => {

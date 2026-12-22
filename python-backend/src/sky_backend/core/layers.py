@@ -26,6 +26,11 @@ from typing import Callable, Sequence
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
+from .text_layers import LayerText, render_text_layer
+
+#: 允许的图层类型：image = 图片图层，text = 纯文字图层。
+LAYER_KINDS: tuple[str, ...] = ("image", "text")
+
 #: 允许的混合模式（顺序即前端下拉框顺序）。
 BLEND_MODES: tuple[str, ...] = ("normal", "multiply", "screen", "overlay")
 
@@ -67,7 +72,9 @@ class LayerEdge:
 class LayerSpec:
     """一个元素图层的完整描述（坐标均为等距柱状角度）。"""
 
-    path: str
+    path: str = ""
+    kind: str = "image"
+    text: LayerText | None = None
     name: str = ""
     visible: bool = True
     opacity: float = 1.0
@@ -225,8 +232,25 @@ def _load_layer(path: str) -> Image.Image:
         return oriented.convert("RGBA")
 
 
+def _layer_label(spec: LayerSpec) -> str:
+    if spec.name:
+        return spec.name
+    if spec.kind == "text" and spec.text is not None:
+        return spec.text.content.replace("\n", " ")[:16]
+    return Path(spec.path).name
+
+
 def _render_layer(spec: LayerSpec) -> Image.Image:
-    """读取图层 → 翻转 → 边缘处理 → 缩放到目标角宽度 → 旋转。"""
+    """读取图层（图片或文字）→ 翻转 → 边缘处理 → 缩放到目标角宽度 → 旋转。"""
+    if spec.kind == "text":
+        if spec.text is None:
+            raise ValueError("文字图层缺少 text 参数")
+        image = render_text_layer(spec.text)
+        if spec.flip_h:
+            image = ImageOps.mirror(image)
+        if spec.flip_v:
+            image = ImageOps.flip(image)
+        return image
     image = _load_layer(spec.path)
     if spec.flip_h:
         image = ImageOps.mirror(image)
@@ -257,12 +281,14 @@ def _compose_layers(
     for index, spec in enumerate(layers):
         if not spec.visible:
             continue
+        if spec.kind not in LAYER_KINDS:
+            raise ValueError(f"不支持的图层类型：{spec.kind}")
         if spec.blend not in BLEND_MODES:
             raise ValueError(f"不支持的混合模式：{spec.blend}")
         if progress:
             progress(
                 0.05 + 0.9 * index / total,
-                f"正在合成图层 {index + 1}/{len(layers)}：{spec.name or Path(spec.path).name}",
+                f"正在合成图层 {index + 1}/{len(layers)}：{_layer_label(spec)}",
             )
         image = _render_layer(spec)
         target_w = max(1, int(round(width * float(spec.width_deg) / 360.0)))
@@ -349,6 +375,8 @@ def compose_sheet_layers(
 
 __all__ = [
     "BLEND_MODES",
+    "LAYER_KINDS",
+    "LayerText",
     "BLUR_MAX_PX",
     "DARKEN_BAND_PX",
     "ERODE_MAX_PX",

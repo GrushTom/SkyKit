@@ -3,12 +3,14 @@ import {
   AlertTriangle,
   CheckCircle2,
   CloudSun,
+  Copy,
   Download,
   FolderOpen,
   History,
   ImageIcon,
   Info,
   Layers,
+  Lightbulb,
   Package,
   RefreshCw,
   Shuffle,
@@ -22,6 +24,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { copyTextToClipboard, SEAM_TIPS } from "@/lib/seam-tips";
 import {
   Select,
   SelectContent,
@@ -355,16 +366,98 @@ function SkyCardContent(): React.JSX.Element {
 /** 卡片 4：接缝诊断 */
 function SeamCardContent(): React.JSX.Element {
   const convert = useWorkspaceStore((state) => state.convert);
+  const [tipsOpen, setTipsOpen] = React.useState(false);
+  const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const worstSeams = convert
     ? [...convert.seams].sort((a, b) => b.mean_diff - a.mean_diff).slice(0, 8)
     : [];
 
-  if (!convert) {
-    return <EmptyHint text="转换后可查看接缝评分与最差边。" />;
-  }
+  const copyTip = async (id: string, text: string): Promise<void> => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedId(id);
+      window.setTimeout(() => {
+        setCopiedId((current) => (current === id ? null : current));
+      }, 1800);
+    }
+  };
 
   return (
     <>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-muted-foreground">接缝诊断</span>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="h-6 px-2 text-[11px]"
+          data-tour="seam-tips"
+          onClick={() => {
+            setTipsOpen(true);
+          }}
+        >
+          <Lightbulb className="size-3" aria-hidden="true" />
+          Tips
+        </Button>
+      </div>
+
+      <Dialog open={tipsOpen} onOpenChange={setTipsOpen}>
+        <DialogContent className="w-[min(92vw,46rem)] max-w-none">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Lightbulb className="size-4 text-primary" aria-hidden="true" />
+              接缝 Tips · 生成首尾环绕连续的 360° 天空
+            </DialogTitle>
+            <DialogDescription>
+              目标不是左右镜像对称，而是图像最左和最右在 360° 环绕处连续衔接。选择需要的提示词复制即可。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[62vh] space-y-3 overflow-y-auto pr-1">
+            {SEAM_TIPS.map((tip) => (
+              <section
+                key={tip.id}
+                className="rounded-md border border-border bg-muted/40 p-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-semibold text-foreground">{tip.title}</h3>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                      {tip.description}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-6 shrink-0 px-2 text-[11px]"
+                    onClick={() => {
+                      void copyTip(tip.id, tip.text);
+                    }}
+                  >
+                    {copiedId === tip.id ? (
+                      <CheckCircle2 className="size-3" aria-hidden="true" />
+                    ) : (
+                      <Copy className="size-3" aria-hidden="true" />
+                    )}
+                    {copiedId === tip.id ? "已复制" : "复制"}
+                  </Button>
+                </div>
+                <pre className="mt-2 max-h-56 overflow-y-auto rounded-md border border-border bg-background/70 p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-foreground select-text">
+                  {tip.text}
+                </pre>
+              </section>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button size="sm" variant="secondary" onClick={() => { setTipsOpen(false); }}>
+              关闭
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {!convert ? (
+        <EmptyHint text="转换后可查看接缝评分与最差边。" />
+      ) : (
+        <>
       <div className="rounded-md border border-border bg-muted/50 p-2.5">
         <div className="flex items-baseline justify-between">
           <span className="text-xs text-muted-foreground">综合得分</span>
@@ -402,6 +495,8 @@ function SeamCardContent(): React.JSX.Element {
           </li>
         ))}
       </ul>
+        </>
+      )}
     </>
   );
 }

@@ -30,11 +30,11 @@ android/
 
 ## 构建本机要求
 
-无 Gradle，脚本依次调用 `aapt2 → javac → d8 → add_dex.py → apksigner`（即 cmdline-tools 里那几件 + 任一 JDK 8+）。`build.sh` 里 `SDK=` 写的是开发机（AndroidHarness Linux 环境）的 SDK 路径，别处构建改成自己的 `android.jar` 路径即可：
+无 Gradle，脚本依次调用 `aapt2 → javac → d8 → add_dex.py → apksigner`（即 Android SDK build-tools / platforms + 任一 JDK 8+）。脚本优先读取 `ANDROID_HOME` / `ANDROID_SDK_ROOT`，在 `platforms/android-35/android.jar` 查找系统库；也可以用 `ANDROID_JAR` 直接指定 `android.jar`，用 `AAPT2`、`JAVAC`、`D8`、`APKSIGNER`、`KEYTOOL`、`PYTHON` 覆盖各工具路径：
 
 ```bash
 cd android
-./build.sh            # 产物在 build/SkyKit.apk
+ANDROID_HOME=/path/to/android-sdk ./build.sh   # 产物在 build/SkyKit.apk
 ```
 
 ## 许可

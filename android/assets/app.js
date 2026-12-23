@@ -87,7 +87,9 @@
     var det = SK.detectImage(img);
     state.detection = det;
 
-    $('srcThumb').src = img.src;
+    var thumbUrl = URL.createObjectURL(file);
+    $('srcThumb').onload = function () { URL.revokeObjectURL(thumbUrl); };
+    $('srcThumb').src = thumbUrl;
     $('srcThumb').classList.remove('hidden');
 
     var kindLabel = {
@@ -107,7 +109,10 @@
     $('detectTag').textContent = det.needsUserChoice ? '需手动选择类型' : kindLabel;
     $('detectTag').className = 'tag ' + (det.needsUserChoice ? 'warn' : 'ok');
 
-    if (det.kind && det.kind !== 'auto') {
+    if (det.needsUserChoice) {
+      state.kind = 'auto';
+      segSelect($('kindSeg'), 'data-kind', 'auto');
+    } else if (det.kind && det.kind !== 'auto') {
       state.kind = det.kind;
       segSelect($('kindSeg'), 'data-kind', det.kind);
     }
